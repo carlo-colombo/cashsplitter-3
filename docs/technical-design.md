@@ -135,14 +135,17 @@ Do not put sensitive expense data into a public URL. Imported files are untruste
 
 ## 7. Test strategy
 
-- **Domain unit tests:** split methods, rounding/remainder, multiple payers, group membership boundaries, debit/credit equality, zero-sum balances, reversals, duplicate IDs, and malformed events.
-- **Storage tests:** IndexedDB writes, transaction atomicity, database upgrades, append-only guarantees, and replay/projection reconstruction.
-- **Import/merge tests:** new group import, same-group additions, idempotent repeat import, identical duplicate records, conflicting IDs, invalid/unsupported bundles, and cancel/no-write behavior.
-- **Browser end-to-end tests:** use Playwright (recommended) or Cypress/an equivalent browser automation tool. Cover every user-visible flow: group and member management; each expense split method and multiple payers; settlements and corrections; export/share fallback; import preview, confirm, cancel, duplicates, and conflicts; Android share-target POST ingress; reload persistence; offline use after install; narrow viewport; and GitHub Pages base path. Add an installed-PWA smoke test on a supported Android browser/device for manifest installation and receiving a bundle from the system share sheet; browser automation alone may not reproduce OS-level integration.
-- **Readable test design:** name tests as user scenarios, keep setup and actions explicit, and prefer accessible role/label/text locators over brittle CSS selectors. Keep helpers small and named for user actions; avoid hidden framework magic and implementation-detail assertions. Use isolated test data/browser storage so scenarios are repeatable.
-- **Accessibility checks:** keyboard navigation, labels, focus, validation feedback, and accessible import/share dialogs.
+Use three explicit layers; tests at one layer do not replace the others:
 
-Every primary flow should be understandable by reading the test without first reading application code. Use the smallest test layer that catches a regression; keep ledger, import, and money invariants extensively unit-tested. A passing browser happy path alone is insufficient for financial correctness.
+1. **Unit:** test one function or object at a time. Cover split allocation, rounding/remainders, membership validation, journal balancing, zero-sum balances, reversals, and import validation. Keep domain logic deterministic.
+2. **Integration:** test a composition of functions or a boundary between layers using the real dependency where practical. Examples: repository + IndexedDB transaction atomicity/migrations; import validation + merge planning + IndexedDB commit; event projection + ledger functions. Verify persistence, rollback/no-write behavior, and append-only guarantees.
+3. **End-to-end:** run the full application in a real browser with Playwright (recommended), Cypress, or an equivalent. Cover every user-visible flow: group and member management; each expense split method and multiple payers; settlements and corrections; export/share fallback; import preview, confirm, cancel, duplicates, and conflicts; Android share-target POST ingress; reload persistence; offline use after install; narrow viewport; and GitHub Pages base path. Add an installed-PWA smoke test on a supported Android browser/device for manifest installation and receiving a bundle from the system share sheet; browser automation alone may not reproduce OS-level integration.
+
+Use dependency injection and inversion of control at clear boundaries: pass storage, clock, ID generation, and platform capabilities into the domain/application composition rather than reading or replacing globals deep in logic. Wire production implementations once at the app composition root. Do not monkey-patch dependencies or globals in tests. Unit tests may supply small explicit fakes through injected interfaces; integration tests should use the real IndexedDB adapter, and end-to-end tests should exercise the running application rather than mock its internal layers. Add an abstraction only when it creates a real boundary, not just to satisfy a test.
+
+Keep browser tests readable: name them as user scenarios, make setup and actions explicit, prefer accessible role/label/text locators over brittle CSS selectors, and keep helpers small and named for user actions. Use isolated test data/browser storage so scenarios are repeatable. Every primary flow should be understandable by reading the test without first reading application code.
+
+Accessibility checks cover keyboard navigation, labels, focus, validation feedback, and accessible import/share dialogs. Use the smallest test layer that catches a regression; keep ledger, import, and money invariants extensively unit-tested. A passing browser happy path alone is insufficient for financial correctness.
 
 ## 8. CI and continuous delivery
 

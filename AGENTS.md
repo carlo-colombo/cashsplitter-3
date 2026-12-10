@@ -20,10 +20,11 @@ This repository is currently **documentation and planning only**. Do not create 
 
 1. Read the relevant docs and existing code before changing a feature.
 2. Keep changes small and focused; do not add options or abstractions without a product need.
-3. For implementation work, add tests with business logic first. Test money arithmetic, invariants, import/merge edge cases, offline behavior, and mobile interaction. Cover every user flow with readable browser end-to-end scenarios (Playwright recommended; Cypress or an equivalent is acceptable) that are understandable without reading app internals.
-4. Run the relevant tests and build before committing. Do not claim checks passed unless they were run.
-5. Commit and push completed, coherent changes continuously as requested by the project owner. Check `git status` first; never include unrelated files or secrets.
-6. Do not modify the earlier CashSplitter repositories as part of this project unless explicitly asked.
+3. Use three test layers: unit tests for one function/object; integration tests for composed functions or a layer boundary such as IndexedDB; and end-to-end tests of the full app running in a browser. Cover every user flow with readable scenarios (Playwright recommended; Cypress or an equivalent is acceptable).
+4. Use dependency injection/inversion at real boundaries and wire production dependencies at the app composition root. Do not monkey-patch dependencies or globals in tests; inject small fakes for unit tests and use real adapters in integration/E2E tests where practical.
+5. For implementation work, test money arithmetic, ledger invariants, import/merge edge cases, offline behavior, and mobile interaction. Run relevant tests and build before committing; do not claim checks passed unless they were run.
+6. Commit and push completed, coherent changes continuously as requested by the project owner. Check `git status` first; never include unrelated files or secrets.
+7. Do not modify the earlier CashSplitter repositories as part of this project unless explicitly asked.
 
 ## Planned validation bar
 
