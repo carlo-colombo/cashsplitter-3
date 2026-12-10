@@ -33,8 +33,11 @@ test("posts partial and full repayments without changing expense history", async
   const history = page.getByRole("region", { name: "Ledger history" });
   await expect(history.getByRole("listitem")).toHaveCount(2);
   await expect(history.getByText("Blair paid Alex $2.00")).toBeVisible();
-  await expect(history.getByText("Dinner")).toBeVisible();
-  await expect(history.getByText("Alex $5.00, Blair $5.00")).toBeVisible();
+  const dinnerEntry = history
+    .getByRole("listitem")
+    .filter({ hasText: "Dinner" });
+  await expect(dinnerEntry).toContainText("Alex $5.00");
+  await expect(dinnerEntry).toContainText("Blair $5.00");
 
   await page.getByLabel("Settlement amount (USD)").fill("3.01");
   await page.getByRole("button", { name: "Post settlement" }).click();
@@ -62,16 +65,21 @@ test("does not allow paying a creditor more than their positive balance", async 
   await page.getByRole("button", { name: "Create group" }).click();
 
   await page.getByLabel("Description").fill("Taxi");
-  await page.getByLabel("Amount (EUR)").fill("10.00");
+  await page.getByLabel("Amount (EUR)", { exact: true }).fill("10.00");
   await page.getByLabel("Paid by").selectOption({ label: "Casey" });
   await page.getByRole("button", { name: "Post expense" }).click();
+  await expect(
+    page.getByRole("region", { name: "Ledger history" }).getByRole("listitem"),
+  ).toHaveCount(1);
   await page.getByLabel("Description").fill("Snacks");
-  await page.getByLabel("Amount (EUR)").fill("10.00");
+  await page.getByLabel("Amount (EUR)", { exact: true }).fill("10.00");
   await page.getByLabel("Paid by").selectOption({ label: "Alex" });
   await page.getByRole("button", { name: "Post expense" }).click();
 
-  await page.getByLabel("Debtor").selectOption({ label: /Blair owes/ });
-  await page.getByLabel("Creditor").selectOption({ label: "Casey" });
+  await page.getByLabel("Debtor").selectOption({ label: "Blair owes €6.66" });
+  await page
+    .getByLabel("Creditor", { exact: true })
+    .selectOption({ label: "Casey" });
   await page.getByLabel("Settlement amount (EUR)").fill("4.00");
   await page.getByRole("button", { name: "Post settlement" }).click();
   await expect(page.getByRole("alert")).toContainText(

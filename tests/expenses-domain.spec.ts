@@ -527,7 +527,11 @@ test("posts partial and full settlements without changing expense events", () =>
     ),
   ).toMatchObject({
     success: false,
-    errors: [expect.stringContaining("cannot exceed the creditor's outstanding balance")],
+    errors: [
+      expect.stringContaining(
+        "cannot exceed the creditor's outstanding balance",
+      ),
+    ],
   });
   expect(
     createSettlementRecord(

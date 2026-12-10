@@ -400,7 +400,9 @@ export function createSettlementRecord(
   if (amount.value > creditorBalance) {
     return {
       success: false,
-      errors: ["The settlement cannot exceed the creditor's outstanding balance."],
+      errors: [
+        "The settlement cannot exceed the creditor's outstanding balance.",
+      ],
     };
   }
 

@@ -43,7 +43,7 @@ test("previews, confirms, skips repeated records, and cancels a later merge", as
 
   await page.getByRole("button", { name: "Confirm merge" }).click();
   await expect(
-    page.getByRole("region", { name: "Expense history" }),
+    page.getByRole("region", { name: "Ledger history" }),
   ).toContainText("Taxi");
   expect(await readStoredRecords(page)).toHaveLength(4);
 
@@ -54,7 +54,7 @@ test("previews, confirms, skips repeated records, and cancels a later merge", as
   await page.getByRole("button", { name: "Confirm merge" }).click();
   expect(await readStoredRecords(page)).toHaveLength(4);
   await expect(
-    page.getByRole("region", { name: "Expense history" }),
+    page.getByRole("region", { name: "Ledger history" }),
   ).toContainText("Taxi");
 
   const cancelledUpdate = bundleSource([

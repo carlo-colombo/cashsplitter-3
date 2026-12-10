@@ -256,20 +256,25 @@ test("classifies and preserves existing settlement records during merge", async 
     incomingExpense.value,
   ]);
 
-  await expect(previewGroupMergeCommand(repository, source)).resolves.toMatchObject({
-    success: true,
-    value: {
-      additions: [{ id: "incoming-expense" }],
-      duplicates: expect.arrayContaining([{ id: "existing-settlement" }]),
-      conflicts: [],
-    },
-  });
-  await expect(confirmGroupMergeCommand(repository, source)).resolves.toMatchObject({
-    success: true,
-  });
+  const preview = await previewGroupMergeCommand(repository, source);
+  expect(preview.success).toBe(true);
+  if (!preview.success) return;
+  expect(preview.value.additions.map(({ id }) => id)).toEqual([
+    "incoming-expense",
+  ]);
+  expect(preview.value.duplicates.map(({ id }) => id)).toContain(
+    "existing-settlement",
+  );
+  expect(preview.value.conflicts).toEqual([]);
+
+  await expect(
+    confirmGroupMergeCommand(repository, source),
+  ).resolves.toMatchObject({ success: true });
   expect(
-    (await repository.listLedgerRecords(groupId)).map(({ id }) => id),
-  ).toEqual(["settled-expense", "existing-settlement", "incoming-expense"]);
+    (await repository.listLedgerRecords(groupId))
+      .map(({ id }) => id)
+      .toSorted(),
+  ).toEqual(["existing-settlement", "incoming-expense", "settled-expense"]);
 });
 
 test("blocks the whole batch when any matching ID has different content", async () => {

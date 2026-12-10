@@ -245,7 +245,9 @@ export function App({
       }
       setGroups(await repository.listGroups());
       if (importPreview.value.kind === "merge") {
-        setLedgerRecords(await repository.listLedgerRecords(result.value.groupId));
+        setLedgerRecords(
+          await repository.listLedgerRecords(result.value.groupId),
+        );
         setLedgerGroupId(result.value.groupId);
       }
       setSelectedGroupId(result.value.groupId);

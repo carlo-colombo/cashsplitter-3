@@ -1,8 +1,4 @@
-import {
-  type ExpensePostedRecord,
-  formatMinorUnits,
-  type SettlementPostedRecord,
-} from "../domain/expenses";
+import { type ExpensePostedRecord, formatMinorUnits } from "../domain/expenses";
 import { type GroupMergeConflict, planGroupMerge } from "../domain/group-merge";
 import type { Validation } from "../domain/groups";
 import type { GroupBundle, GroupBundleRecord } from "../share/group-bundle";
@@ -155,9 +151,7 @@ async function checkMerge(
       repository.listGroupRecords(bundle.groupId),
       repository.listLedgerRecords(bundle.groupId),
     ]);
-    const names = new Map(
-      group.members.map(({ id, name }) => [id, name]),
-    );
+    const names = new Map(group.members.map(({ id, name }) => [id, name]));
     for (const record of bundle.records) {
       if (record.type === "member-added") {
         names.set(record.member.id, record.member.name);
