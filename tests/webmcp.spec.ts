@@ -15,6 +15,7 @@ import type {
   GroupRecord,
   GroupSummary,
 } from "../src/domain/groups";
+import { createShareInbox } from "../src/pwa/share-inbox";
 import type { UpdateToolActions } from "../src/pwa/update-actions";
 import {
   createGroupBundle,
@@ -60,7 +61,7 @@ test("registers scoped schemas and safety hints through the injected registrar",
   expect(settled).toBe(false);
   finishRegistration();
   expect(await registration).toBe(true);
-  expect(await readiness[0]).toHaveLength(16);
+  expect(await readiness[0]).toHaveLength(19);
   expect(registrations.map(({ tool }) => tool.name)).toEqual([
     "list_groups",
     "create_group",
@@ -79,6 +80,8 @@ test("registers scoped schemas and safety hints through the injected registrar",
     "navigate_home",
     "check_updates",
     "apply_update",
+    "preview_pending_import",
+    "confirm_pending_import",
   ]);
   for (const { tool, options } of registrations) {
     expect(tool.inputSchema.type).toBe("object");
@@ -134,6 +137,53 @@ test("registers scoped schemas and safety hints through the injected registrar",
   expect(tools.get("confirm_group_merge")?.annotations).toEqual({
     consequentialHint: true,
     untrustedContentHint: true,
+  });
+  expect(tools.get("preview_pending_import")?.annotations).toEqual({
+    readOnlyHint: true,
+    untrustedContentHint: true,
+  });
+  expect(tools.get("confirm_pending_import")?.annotations).toEqual({
+    consequentialHint: true,
+    untrustedContentHint: true,
+  });
+  expect(tools.get("preview_pending_import")?.inputSchema).toMatchObject({
+    required: ["pendingImportId"],
+    additionalProperties: false,
+  });
+  expect(tools.get("confirm_pending_import")?.inputSchema).toMatchObject({
+    required: ["pendingImportId"],
+    additionalProperties: false,
+  });
+  expect(tools.get("preview_pending_import")?.outputSchema).toMatchObject({
+    oneOf: [
+      {
+        properties: {
+          kind: { const: "import" },
+          value: {
+            required: ["groupId", "groupName", "currency", "people", "records"],
+          },
+        },
+      },
+      {
+        properties: {
+          kind: { const: "merge" },
+          value: {
+            required: [
+              "groupId",
+              "groupName",
+              "currency",
+              "additions",
+              "duplicates",
+              "conflicts",
+            ],
+          },
+        },
+      },
+    ],
+    $defs: {
+      record: { additionalProperties: false },
+      conflict: { additionalProperties: false },
+    },
   });
   expect(tools.get("preview_group_merge")?.inputSchema).toMatchObject({
     required: ["bundle"],
@@ -287,6 +337,72 @@ test("registers scoped schemas and safety hints through the injected registrar",
   expect(tools.get("list_groups")?.outputSchema).toMatchObject({
     required: ["groups"],
   });
+});
+
+test("previews and confirms pending shared imports with visible confirmation and cleanup", async () => {
+  const setup = makeDependencies();
+  const registrar = collectTools();
+  await registerWebMcpTools(registrar.registrar, setup.dependencies);
+  const invoke = async (name: string, input: Record<string, unknown> = {}) =>
+    registrar.tools.get(name)?.execute(input, {
+      signal: new AbortController().signal,
+    });
+  const source = importBundleSource();
+
+  await setup.shareInbox.put({
+    id: "pending-cancelled-tool-import",
+    files: [
+      {
+        name: "shared.json",
+        type: "application/json",
+        blob: new Blob([source]),
+      },
+    ],
+  });
+  await expect(
+    invoke("preview_pending_import", {
+      pendingImportId: "pending-cancelled-tool-import",
+    }),
+  ).resolves.toMatchObject({
+    kind: "import",
+    value: { groupName: "Tool import" },
+  });
+  expect(setup.writes).toEqual([]);
+  setup.confirmAnswers.push(false);
+  await expect(
+    invoke("confirm_pending_import", {
+      pendingImportId: "pending-cancelled-tool-import",
+    }),
+  ).resolves.toEqual({ status: "cancelled" });
+  await expect(
+    setup.shareInbox.get("pending-cancelled-tool-import"),
+  ).resolves.toBeUndefined();
+  expect(setup.writes).toEqual([]);
+
+  await setup.shareInbox.put({
+    id: "pending-confirmed-tool-import",
+    files: [
+      {
+        name: "shared.json",
+        type: "application/json",
+        blob: new Blob([source]),
+      },
+    ],
+  });
+  setup.confirmAnswers.push(true);
+  await expect(
+    invoke("confirm_pending_import", {
+      pendingImportId: "pending-confirmed-tool-import",
+    }),
+  ).resolves.toMatchObject({
+    status: "imported",
+    groupId: "tool-import-group",
+  });
+  await expect(
+    setup.shareInbox.get("pending-confirmed-tool-import"),
+  ).resolves.toBeUndefined();
+  expect(setup.writes).toEqual(["import:tool-import-group"]);
+  expect(setup.confirmations.at(-1)).toContain("Import untrusted group");
 });
 
 test("leaves WebMCP optional when the API is unavailable", async () => {
@@ -1182,6 +1298,8 @@ test("smoke-tests tool registration when the browser supports WebMCP", async ({
         "navigate_home",
         "check_updates",
         "apply_update",
+        "preview_pending_import",
+        "confirm_pending_import",
       ]),
     );
 });
@@ -1326,6 +1444,7 @@ function makeDependencies() {
     },
   };
   let factoryId = 0;
+  const shareInbox = createShareInbox(new IDBFactory());
   const repository: GroupRepository = {
     listGroups: async () => structuredClone(groups),
     listAllRecords: async () =>
@@ -1476,6 +1595,7 @@ function makeDependencies() {
     settlements,
     confirmations,
     confirmAnswers,
+    shareInbox,
     updateActions,
     updateCalls,
     get homeNavigations() {
@@ -1483,6 +1603,7 @@ function makeDependencies() {
     },
     dependencies: {
       repository,
+      shareInbox,
       factories: () => ({
         createId: () => `generated-${factoryId++}`,
         now: () => "2026-03-22T00:00:00.000Z",

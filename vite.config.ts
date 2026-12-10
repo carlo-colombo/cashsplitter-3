@@ -64,6 +64,7 @@ export default defineConfig({
       injectRegister: false,
       manifest: false,
       workbox: {
+        importScripts: ["share-target.js"],
         cleanupOutdatedCaches: true,
         globPatterns: ["**/*.{html,js,css,ico,png,svg,webmanifest}"],
         globIgnores: ["**/version.json"],

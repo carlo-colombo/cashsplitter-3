@@ -15,6 +15,7 @@ import type {
   GroupSummary,
   RecordFactories,
 } from "../domain/groups";
+import type { ShareInbox } from "../pwa/share-inbox";
 import type {
   UpdateCheckResult,
   UpdateToolActions,
@@ -39,6 +40,7 @@ import {
   changeMemberStatusCommand,
   createGroupCommand,
 } from "./groups";
+import { previewPendingImportCommand } from "./pending-import";
 import { postSettlementCommand } from "./settlements";
 
 type JsonSchema = Record<string, unknown>;
@@ -70,6 +72,7 @@ export type ModelContextRegistrar = {
 
 type WebMcpDependencies = {
   repository: GroupRepository;
+  shareInbox?: ShareInbox;
   factories: () => RecordFactories;
   confirm: (message: string) => boolean;
   navigateHome: () => void;
@@ -156,6 +159,8 @@ const groupMergePreviewOutput = {
     },
   },
 };
+const { $defs: groupMergePreviewDefinitions, ...groupMergePreviewValueOutput } =
+  groupMergePreviewOutput;
 const groupImportPreviewOutput = {
   type: "object",
   properties: {
@@ -187,6 +192,31 @@ const groupImportPreviewOutput = {
   },
   required: ["groupId", "groupName", "currency", "people", "records"],
   additionalProperties: false,
+};
+
+const pendingImportPreviewOutput = {
+  type: "object",
+  oneOf: [
+    {
+      type: "object",
+      properties: {
+        kind: { type: "string", const: "import" },
+        value: groupImportPreviewOutput,
+      },
+      required: ["kind", "value"],
+      additionalProperties: false,
+    },
+    {
+      type: "object",
+      properties: {
+        kind: { type: "string", const: "merge" },
+        value: groupMergePreviewValueOutput,
+      },
+      required: ["kind", "value"],
+      additionalProperties: false,
+    },
+  ],
+  $defs: groupMergePreviewDefinitions,
 };
 
 export async function registerWebMcpTools(
@@ -904,6 +934,95 @@ function createWebMcpTools(dependencies: WebMcpDependencies): Tool[] {
     },
   });
 
+  if (dependencies.shareInbox) {
+    const shareInbox = dependencies.shareInbox;
+    register({
+      name: "preview_pending_import",
+      title: "Preview a pending shared bundle",
+      description:
+        "Validate an untrusted bundle received from the share sheet without changing saved data.",
+      inputSchema: {
+        type: "object",
+        properties: { pendingImportId: { type: "string", minLength: 1 } },
+        required: ["pendingImportId"],
+        additionalProperties: false,
+      },
+      outputSchema: pendingImportPreviewOutput,
+      annotations: { readOnlyHint: true, untrustedContentHint: true },
+      execute: async (input) => {
+        const result = await previewPendingImportCommand(
+          dependencies.repository,
+          shareInbox,
+          parsePendingImportId(input),
+        );
+        if (!result.success) throw new Error(result.errors.join(" "));
+        return result.value.preview;
+      },
+    });
+
+    register({
+      name: "confirm_pending_import",
+      title: "Confirm a pending shared bundle",
+      description:
+        "Import or merge a validated shared bundle only after explicit visible confirmation.",
+      inputSchema: {
+        type: "object",
+        properties: { pendingImportId: { type: "string", minLength: 1 } },
+        required: ["pendingImportId"],
+        additionalProperties: false,
+      },
+      outputSchema: {
+        type: "object",
+        properties: {
+          status: { type: "string", enum: ["imported", "merged", "cancelled"] },
+          groupId: { type: "string" },
+        },
+        required: ["status"],
+        additionalProperties: false,
+      },
+      annotations: { consequentialHint: true, untrustedContentHint: true },
+      execute: async (input) => {
+        const pendingImportId = parsePendingImportId(input);
+        const checked = await previewPendingImportCommand(
+          dependencies.repository,
+          shareInbox,
+          pendingImportId,
+        );
+        if (!checked.success) throw new Error(checked.errors.join(" "));
+        const { source, preview } = checked.value;
+        if (preview.kind === "merge" && preview.value.conflicts.length > 0) {
+          throw new Error(
+            `The merge is blocked by ${preview.value.conflicts.length} record conflict${preview.value.conflicts.length === 1 ? "" : "s"}.`,
+          );
+        }
+
+        const confirmed =
+          preview.kind === "import"
+            ? dependencies.confirm(
+                `Import untrusted group “${preview.value.groupName}” (${preview.value.currency}) with ${preview.value.people.length} ${preview.value.people.length === 1 ? "person" : "people"} and ${preview.value.records.length} records?`,
+              )
+            : dependencies.confirm(
+                `Merge into “${preview.value.groupName}” (${preview.value.currency}): add ${preview.value.additions.length} record${preview.value.additions.length === 1 ? "" : "s"} and skip ${preview.value.duplicates.length} identical duplicate${preview.value.duplicates.length === 1 ? "" : "s"}?`,
+              );
+
+        try {
+          if (!confirmed) return { status: "cancelled" };
+          const result =
+            preview.kind === "import"
+              ? await confirmGroupImportCommand(dependencies.repository, source)
+              : await confirmGroupMergeCommand(dependencies.repository, source);
+          if (!result.success) throw new Error(result.errors.join(" "));
+          return {
+            status: preview.kind === "import" ? "imported" : "merged",
+            groupId: result.value.groupId,
+          };
+        } finally {
+          await shareInbox.delete(pendingImportId);
+        }
+      },
+    });
+  }
+
   return tools;
 }
 
@@ -1060,6 +1179,16 @@ function expenseConfirmation(
         ? "Custom shares"
         : "Equal shares";
   return `Post “${record.description}” to “${group.name}” on ${record.date} for ${formatMinorUnits(record.total, record.minorUnitDigits, record.currency)}. Paid by ${names.get(record.payer.memberId)}. ${splitLabel}: ${shares}.`;
+}
+
+function parsePendingImportId(input: Record<string, unknown>): string {
+  if (
+    typeof input.pendingImportId !== "string" ||
+    !input.pendingImportId.trim()
+  ) {
+    throw new Error("Provide a pending share inbox ID.");
+  }
+  return input.pendingImportId;
 }
 
 function parseGroupBundleInput(input: Record<string, unknown>): string {

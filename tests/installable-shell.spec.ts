@@ -56,6 +56,24 @@ test("loads the installable shell at the Pages base path and offline", async ({
   expect(new URL(manifest.start_url, manifestUrl).pathname).toBe(
     "/cashsplitter-3/",
   );
+  expect(manifest.share_target).toEqual({
+    action: "./share-target",
+    method: "POST",
+    enctype: "multipart/form-data",
+    params: {
+      files: [
+        {
+          name: "files",
+          accept: ["application/json", ".json"],
+        },
+      ],
+    },
+  });
+  expect(new URL(manifest.share_target.action, manifestUrl).pathname).toBe(
+    "/cashsplitter-3/share-target",
+  );
+  const shareWorkerScript = new URL("share-target.js", manifestUrl);
+  expect((await page.request.get(shareWorkerScript.href)).ok()).toBe(true);
 
   for (const icon of manifest.icons) {
     const iconUrl = new URL(icon.src, manifestUrl);
@@ -64,6 +82,12 @@ test("loads the installable shell at the Pages base path and offline", async ({
   }
 
   await page.evaluate(() => navigator.serviceWorker.ready);
+  const workerUrl = new URL("sw.js", manifestUrl);
+  const workerResponse = await page.request.get(workerUrl.href);
+  expect(workerResponse.ok()).toBe(true);
+  expect(await workerResponse.text()).toContain(
+    'importScripts("share-target.js")',
+  );
   await context.setOffline(true);
   await page.reload();
   await expect(

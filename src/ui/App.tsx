@@ -12,12 +12,14 @@ import {
   changeMemberStatusCommand,
   createGroupCommand,
 } from "../application/groups";
+import { previewPendingImportCommand } from "../application/pending-import";
 import {
   type ModelContextRegistrar,
   registerWebMcpTools,
 } from "../application/webmcp";
 import type { LedgerRecord } from "../domain/expenses";
 import type { GroupSummary, RecordFactories } from "../domain/groups";
+import type { ShareInbox } from "../pwa/share-inbox";
 import type { UpdateToolActions } from "../pwa/update-actions";
 import { serializeGroupBundle } from "../share/group-bundle";
 import type { GroupRepository } from "../storage/groups";
@@ -26,9 +28,11 @@ import { UpdatePanel } from "./UpdatePanel";
 
 export function App({
   repository,
+  shareInbox,
   modelContext,
 }: {
   repository: GroupRepository;
+  shareInbox: ShareInbox;
   modelContext?: ModelContextRegistrar;
 }) {
   const [groups, setGroups] = useState<GroupSummary[]>([]);
@@ -43,9 +47,11 @@ export function App({
   const [importPreview, setImportPreview] = useState<{
     source: string;
     value: GroupBundlePreview;
+    pendingShareId: string | null;
   } | null>(null);
   const [importError, setImportError] = useState("");
   const [importSaving, setImportSaving] = useState(false);
+  const [shareImportLoading, setShareImportLoading] = useState(false);
   const [compactWelcome, setCompactWelcome] = useState(false);
   const selectedGroup = groups.find((group) => group.id === selectedGroupId);
   const updateActions = useRef<UpdateToolActions | null>(null);
@@ -114,12 +120,64 @@ export function App({
   }, [repository]);
 
   useEffect(() => {
+    const url = new URL(window.location.href);
+    const pendingId = url.searchParams.get("share-import");
+    const shareError = url.searchParams.get("share-error");
+    if (!pendingId) {
+      if (shareError) {
+        setImportError(
+          shareError === "missing-file"
+            ? "No bundle file was received from the share sheet."
+            : "Could not receive the shared bundle. Choose it with the file picker instead.",
+        );
+        clearShareTargetRoute();
+      }
+      return;
+    }
+
+    let cancelled = false;
+    setShareImportLoading(true);
+    void previewPendingImportCommand(repository, shareInbox, pendingId)
+      .then((result) => {
+        if (cancelled) return;
+        if (!result.success) {
+          setImportError(result.errors.join(" "));
+          void finishPendingShare(pendingId).catch((error: unknown) => {
+            setImportError(
+              `${result.errors.join(" ")} ${errorMessage(error, "Could not clear the share inbox.")}`,
+            );
+          });
+          return;
+        }
+        setImportPreview({
+          source: result.value.source,
+          value: result.value.preview,
+          pendingShareId: pendingId,
+        });
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setImportError(
+            errorMessage(error, "Could not read the shared bundle."),
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setShareImportLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [repository, shareInbox]);
+
+  useEffect(() => {
     if (!modelContext) return;
     const controller = new AbortController();
     void registerWebMcpTools(
       modelContext,
       {
         repository,
+        shareInbox,
         factories: newRecordFactories,
         confirm: (message) => window.confirm(message),
         navigateHome,
@@ -128,7 +186,7 @@ export function App({
       controller.signal,
     );
     return () => controller.abort();
-  }, [repository, modelContext]);
+  }, [repository, shareInbox, modelContext]);
 
   function navigateHome() {
     setSelectedGroupId(null);
@@ -216,6 +274,13 @@ export function App({
     const file = input.files?.[0];
     if (!file) return;
 
+    if (importPreview?.pendingShareId) {
+      try {
+        await finishPendingShare(importPreview.pendingShareId);
+      } catch (error) {
+        setImportError(errorMessage(error, "Could not clear the share inbox."));
+      }
+    }
     setImportPreview(null);
     setImportError("");
     try {
@@ -225,7 +290,11 @@ export function App({
         setImportError(result.errors.join(" "));
         return;
       }
-      setImportPreview({ source, value: result.value });
+      setImportPreview({
+        source,
+        value: result.value,
+        pendingShareId: null,
+      });
     } catch (error) {
       setImportError(errorMessage(error, "Could not read the selected file."));
     } finally {
@@ -235,6 +304,7 @@ export function App({
 
   async function handleConfirmGroupImport() {
     if (!importPreview || importSaving) return;
+    const pendingShareId = importPreview.pendingShareId;
     setImportSaving(true);
     setImportError("");
     try {
@@ -260,13 +330,54 @@ export function App({
       setImportPreview(null);
       setImportError(errorMessage(error, "Could not import this group."));
     } finally {
+      if (pendingShareId) {
+        try {
+          await finishPendingShare(pendingShareId);
+        } catch (error) {
+          setImportError(
+            errorMessage(error, "Could not clear the share inbox."),
+          );
+        }
+      }
       setImportSaving(false);
     }
   }
 
-  function handleCancelGroupImport() {
+  async function handleCancelGroupImport() {
+    const pendingShareId = importPreview?.pendingShareId;
     setImportPreview(null);
     setImportError("");
+    if (pendingShareId) {
+      try {
+        await finishPendingShare(pendingShareId);
+      } catch (error) {
+        setImportError(errorMessage(error, "Could not clear the share inbox."));
+      }
+    }
+  }
+
+  async function finishPendingShare(pendingId: string) {
+    await shareInbox.delete(pendingId);
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("share-import") === pendingId) {
+      url.searchParams.delete("share-import");
+      window.history.replaceState(
+        null,
+        "",
+        `${url.pathname}${url.search}${url.hash}`,
+      );
+    }
+  }
+
+  function clearShareTargetRoute() {
+    const url = new URL(window.location.href);
+    url.searchParams.delete("share-import");
+    url.searchParams.delete("share-error");
+    window.history.replaceState(
+      null,
+      "",
+      `${url.pathname}${url.search}${url.hash}`,
+    );
   }
 
   async function handleMemberStatusChange(
@@ -530,6 +641,9 @@ export function App({
               before importing or merging.
             </p>
             <label for="group-import-file">Group bundle file</label>
+            {shareImportLoading && (
+              <p role="status">Validating shared bundle…</p>
+            )}
             <input
               id="group-import-file"
               type="file"
