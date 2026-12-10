@@ -13,11 +13,13 @@ import type {
   UpdateCheckResult,
   UpdateToolActions,
 } from "../pwa/update-actions";
+import { serializeGroupBundle } from "../share/group-bundle";
 import type { GroupRepository } from "../storage/groups";
 import {
   postEqualExpenseCommand,
   postSelectedEqualSplitCommand,
 } from "./expenses";
+import { exportGroupBundleCommand } from "./group-export";
 import { addMemberCommand, createGroupCommand } from "./groups";
 
 type JsonSchema = Record<string, unknown>;
@@ -334,6 +336,46 @@ function createWebMcpTools(dependencies: WebMcpDependencies): Tool[] {
   });
 
   register({
+    name: "export_group_bundle",
+    title: "Export a group bundle",
+    description:
+      "Export the specified group's private records after explicit confirmation.",
+    inputSchema: {
+      type: "object",
+      properties: { groupId: { type: "string", minLength: 1 } },
+      required: ["groupId"],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["exported", "cancelled"] },
+        bundle: { type: "string" },
+      },
+      required: ["status"],
+      additionalProperties: false,
+    },
+    annotations: { consequentialHint: true, untrustedContentHint: true },
+    execute: async (input) => {
+      const groupId = parseGroupId(input);
+      const result = await exportGroupBundleCommand(
+        dependencies.repository,
+        groupId,
+        new Date().toISOString(),
+      );
+      if (!result.success) throw new Error(result.errors.join(" "));
+      if (
+        !dependencies.confirm(
+          `Expose the private bundle for “${result.value.group.name}” with ${result.value.records.length} records?`,
+        )
+      ) {
+        return { status: "cancelled" };
+      }
+      return { status: "exported", bundle: serializeGroupBundle(result.value) };
+    },
+  });
+
+  register({
     name: "navigate_home",
     title: "Go to groups",
     description: "Return to the saved-groups list without changing group data.",
@@ -479,6 +521,13 @@ function expenseConfirmation(
     )
     .join(", ");
   return `Post “${record.description}” to “${group.name}” on ${record.date} for ${formatMinorUnits(record.total, record.minorUnitDigits, record.currency)}. Paid by ${names.get(record.payer.memberId)}. Equal shares: ${shares}.`;
+}
+
+function parseGroupId(input: Record<string, unknown>): string {
+  if (typeof input.groupId !== "string" || !input.groupId.trim()) {
+    throw new Error("Provide a saved group ID.");
+  }
+  return input.groupId;
 }
 
 function parseMemberInput(input: Record<string, unknown>): {

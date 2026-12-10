@@ -19,6 +19,7 @@ type StoredRecord = GroupRecord | ExpensePostedRecord;
 
 export type GroupRepository = {
   listGroups: () => Promise<GroupSummary[]>;
+  listGroupRecords: (groupId: string) => Promise<GroupRecord[]>;
   listExpenses: (groupId: string) => Promise<ExpensePostedRecord[]>;
   postExpense: (record: ExpensePostedRecord) => Promise<void>;
   createGroup: (
@@ -114,6 +115,16 @@ export function createGroupRepository(
           (record): record is GroupRecord =>
             record.type === "group-created" || record.type === "member-added",
         ),
+      ),
+    );
+  }
+
+  function listGroupRecords(groupId: string): Promise<GroupRecord[]> {
+    return readRecords().then((records) =>
+      records.filter(
+        (record): record is GroupRecord =>
+          (record.type === "group-created" || record.type === "member-added") &&
+          record.groupId === groupId,
       ),
     );
   }
@@ -323,5 +334,12 @@ export function createGroupRepository(
     return databasePromise;
   }
 
-  return { listGroups, listExpenses, postExpense, createGroup, addMembers };
+  return {
+    listGroups,
+    listGroupRecords,
+    listExpenses,
+    postExpense,
+    createGroup,
+    addMembers,
+  };
 }

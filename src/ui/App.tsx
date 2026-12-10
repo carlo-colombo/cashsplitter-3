@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { exportGroupBundleCommand } from "../application/group-export";
 import { addMemberCommand, createGroupCommand } from "../application/groups";
 import {
   type ModelContextRegistrar,
@@ -7,6 +8,7 @@ import {
 import type { ExpensePostedRecord } from "../domain/expenses";
 import type { GroupSummary, RecordFactories } from "../domain/groups";
 import type { UpdateToolActions } from "../pwa/update-actions";
+import { serializeGroupBundle } from "../share/group-bundle";
 import type { GroupRepository } from "../storage/groups";
 import { ExpensePanel } from "./ExpensePanel";
 import { UpdatePanel } from "./UpdatePanel";
@@ -150,6 +152,48 @@ export function App({
     }
   }
 
+  async function handleExportGroup(mode: "download" | "share") {
+    if (!selectedGroup) return;
+    setSaveError("");
+    try {
+      const result = await exportGroupBundleCommand(
+        repository,
+        selectedGroup.id,
+        new Date().toISOString(),
+      );
+      if (!result.success) {
+        setSaveError(result.errors.join(" "));
+        return;
+      }
+      if (
+        !window.confirm(
+          `This bundle contains private names and financial records for “${result.value.group.name}”. Continue to ${mode === "share" ? "share" : "save"} it?`,
+        )
+      ) {
+        return;
+      }
+      const contents = serializeGroupBundle(result.value);
+      if (mode === "share") {
+        await shareBundle(contents, result.value.group.name);
+      } else {
+        downloadBundle(contents, result.value.group.name);
+      }
+    } catch (error) {
+      setSaveError(
+        mode === "share" &&
+          error instanceof Error &&
+          error.name === "AbortError"
+          ? "Sharing was cancelled."
+          : errorMessage(
+              error,
+              mode === "share"
+                ? "Could not share this group bundle."
+                : "Could not save this group bundle.",
+            ),
+      );
+    }
+  }
+
   async function handleAddMember(
     event: SubmitEvent & { currentTarget: HTMLFormElement },
   ) {
@@ -221,6 +265,28 @@ export function App({
               </button>
               <h2 id="group-title">{selectedGroup.name}</h2>
               <p class="group-currency">Currency: {selectedGroup.currency}</p>
+              <section class="group-form" aria-labelledby="group-export-title">
+                <h3 id="group-export-title">Save or share this group</h3>
+                <p class="form-help">
+                  The bundle contains private member names and financial
+                  records.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void handleExportGroup("download")}
+                >
+                  Save / Download bundle
+                </button>
+                {supportsFileSharing() && (
+                  <button
+                    class="secondary-button"
+                    type="button"
+                    onClick={() => void handleExportGroup("share")}
+                  >
+                    Share bundle
+                  </button>
+                )}
+              </section>
               <section aria-labelledby="people-title">
                 <h3 id="people-title">People</h3>
                 <ul class="member-list">
@@ -359,6 +425,64 @@ function newRecordFactories(): RecordFactories {
     createId: () => crypto.randomUUID(),
     now: () => new Date().toISOString(),
   };
+}
+
+function supportsFileSharing(): boolean {
+  if (
+    typeof navigator.share !== "function" ||
+    typeof navigator.canShare !== "function"
+  ) {
+    return false;
+  }
+  try {
+    const file = new File([], "cashsplitter.json", {
+      type: "application/json",
+    });
+    return navigator.canShare({ files: [file] });
+  } catch {
+    return false;
+  }
+}
+
+function downloadBundle(contents: string, groupName: string): void {
+  const file = new Blob([contents], { type: "application/json" });
+  const url = URL.createObjectURL(file);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `cashsplitter-${fileNamePart(groupName)}.json`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function shareBundle(contents: string, groupName: string): Promise<void> {
+  if (
+    typeof navigator.share !== "function" ||
+    typeof navigator.canShare !== "function"
+  ) {
+    throw new Error("File sharing is not available in this browser.");
+  }
+  const file = new File(
+    [contents],
+    `cashsplitter-${fileNamePart(groupName)}.json`,
+    {
+      type: "application/json",
+    },
+  );
+  if (!navigator.canShare({ files: [file] })) {
+    throw new Error("This browser cannot share a group bundle file.");
+  }
+  await navigator.share({ files: [file], title: `${groupName} bundle` });
+}
+
+function fileNamePart(groupName: string): string {
+  return (
+    groupName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "group"
+  );
 }
 
 function errorMessage(error: unknown, fallback: string): string {

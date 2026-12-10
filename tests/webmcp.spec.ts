@@ -5,7 +5,11 @@ import {
   registerWebMcpTools,
 } from "../src/application/webmcp";
 import type { ExpensePostedRecord } from "../src/domain/expenses";
-import type { GroupDetails, GroupSummary } from "../src/domain/groups";
+import type {
+  GroupDetails,
+  GroupRecord,
+  GroupSummary,
+} from "../src/domain/groups";
 import type { UpdateToolActions } from "../src/pwa/update-actions";
 import type { GroupRepository } from "../src/storage/groups";
 import { createGroupRepository } from "../src/storage/groups";
@@ -47,13 +51,14 @@ test("registers scoped schemas and safety hints through the injected registrar",
   expect(settled).toBe(false);
   finishRegistration();
   expect(await registration).toBe(true);
-  expect(await readiness[0]).toHaveLength(8);
+  expect(await readiness[0]).toHaveLength(9);
   expect(registrations.map(({ tool }) => tool.name)).toEqual([
     "list_groups",
     "create_group",
     "add_member",
     "post_equal_expense",
     "post_selected_equal_split",
+    "export_group_bundle",
     "navigate_home",
     "check_updates",
     "apply_update",
@@ -84,6 +89,10 @@ test("registers scoped schemas and safety hints through the injected registrar",
   });
   expect(tools.get("post_selected_equal_split")?.annotations).toEqual({
     consequentialHint: true,
+  });
+  expect(tools.get("export_group_bundle")?.annotations).toEqual({
+    consequentialHint: true,
+    untrustedContentHint: true,
   });
   expect(tools.get("apply_update")?.annotations).toEqual({
     consequentialHint: true,
@@ -121,6 +130,14 @@ test("registers scoped schemas and safety hints through the injected registrar",
       "beneficiaryIds",
     ],
     additionalProperties: false,
+  });
+  expect(tools.get("export_group_bundle")?.inputSchema).toMatchObject({
+    required: ["groupId"],
+    additionalProperties: false,
+  });
+  expect(tools.get("export_group_bundle")?.outputSchema).toMatchObject({
+    properties: { bundle: { type: "string" } },
+    required: ["status"],
   });
   expect(tools.get("list_groups")?.outputSchema).toMatchObject({
     required: ["groups"],
@@ -283,6 +300,45 @@ test("validates inputs, enforces group IDs, and cancels writes without changing 
       ?.execute({}, { signal: new AbortController().signal }),
   ).resolves.toEqual({ status: "cancelled" });
   expect(setup.updateCalls).toEqual([]);
+});
+
+test("confirms group-scoped bundle exposure and returns only the selected group's data", async () => {
+  const setup = makeDependencies();
+  setup.confirmAnswers.push(false, true);
+  const registrar = collectTools();
+  await registerWebMcpTools(registrar.registrar, setup.dependencies);
+  const invoke = async (input: Record<string, unknown>) =>
+    registrar.tools.get("export_group_bundle")?.execute(input, {
+      signal: new AbortController().signal,
+    });
+  const before = structuredClone(setup.groups);
+
+  await expect(invoke({ groupId: "outside-group" })).rejects.toThrow(
+    "Choose a saved group",
+  );
+  await expect(invoke({ groupId: "group-1" })).resolves.toEqual({
+    status: "cancelled",
+  });
+  expect(setup.groups).toEqual(before);
+  expect(setup.writes).toEqual([]);
+
+  const exported = await invoke({ groupId: "group-1" });
+  expect(exported).toMatchObject({ status: "exported" });
+  const bundle = JSON.parse((exported as { bundle: string }).bundle) as {
+    groupId: string;
+    records: GroupRecord[];
+  };
+  expect(bundle.groupId).toBe("group-1");
+  expect(bundle.records.map(({ type }) => type)).toEqual([
+    "group-created",
+    "member-added",
+  ]);
+  expect(bundle.records.every(({ groupId }) => groupId === "group-1")).toBe(
+    true,
+  );
+  expect(setup.confirmations).toHaveLength(2);
+  expect(setup.confirmations[0]).toContain("private bundle");
+  expect(setup.writes).toEqual([]);
 });
 
 test("returns minimal group data and routes accepted operations through shared commands", async () => {
@@ -495,6 +551,7 @@ test("smoke-tests tool registration when the browser supports WebMCP", async ({
         "add_member",
         "post_equal_expense",
         "post_selected_equal_split",
+        "export_group_bundle",
         "navigate_home",
         "check_updates",
         "apply_update",
@@ -514,6 +571,26 @@ function makeDependencies() {
   ];
   const writes: string[] = [];
   const expenses: ExpensePostedRecord[] = [];
+  const groupRecords: GroupRecord[] = [
+    {
+      id: "group-created-1",
+      groupId: "group-1",
+      type: "group-created",
+      schemaVersion: 1,
+      recordedAt: "2026-03-22T00:00:00.000Z",
+      name: "Weekend",
+      currency: "EUR",
+      minorUnitDigits: 2,
+    },
+    {
+      id: "member-added-1",
+      groupId: "group-1",
+      type: "member-added",
+      schemaVersion: 1,
+      recordedAt: "2026-03-22T00:00:00.000Z",
+      member: { id: "member-1", name: "Alex" },
+    },
+  ];
   const confirmations: string[] = [];
   const confirmAnswers: boolean[] = [];
   const updateCalls: string[] = [];
@@ -535,6 +612,10 @@ function makeDependencies() {
   let factoryId = 0;
   const repository: GroupRepository = {
     listGroups: async () => structuredClone(groups),
+    listGroupRecords: async (groupId) =>
+      structuredClone(
+        groupRecords.filter((record) => record.groupId === groupId),
+      ),
     listExpenses: async (groupId) =>
       structuredClone(
         expenses.filter((expense) => expense.groupId === groupId),

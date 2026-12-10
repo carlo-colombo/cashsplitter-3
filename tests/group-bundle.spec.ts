@@ -1,0 +1,208 @@
+import { expect, test } from "@playwright/test";
+import { IDBFactory } from "fake-indexeddb";
+import { exportGroupBundleCommand } from "../src/application/group-export";
+import {
+  createEqualExpenseRecord,
+  createSelectedEqualExpenseRecord,
+  type ExpensePostedRecord,
+} from "../src/domain/expenses";
+import type { GroupRecord, GroupSummary } from "../src/domain/groups";
+import {
+  createGroupBundle,
+  decodeGroupBundle,
+  serializeGroupBundle,
+} from "../src/share/group-bundle";
+import { createGroupRepository } from "../src/storage/groups";
+
+test("serializes and validates a versioned bundle without changing any records", () => {
+  const { group, records } = fixture();
+  const bundle = createGroupBundle(group, records, "2026-03-22T12:00:00.000Z");
+  expect(bundle.success).toBe(true);
+  if (!bundle.success) return;
+
+  const serialized = serializeGroupBundle(bundle.value);
+  const decoded = decodeGroupBundle(serialized);
+  expect(decoded).toEqual(bundle);
+  if (!decoded.success) return;
+  expect(decoded.value.records).toEqual(records);
+  expect(decoded.value.groupId).toBe(group.id);
+  expect(JSON.parse(serialized)).toMatchObject({
+    format: "cashsplitter.group",
+    version: 1,
+    groupId: group.id,
+    group: { name: group.name, currency: group.currency },
+  });
+});
+
+test("rejects unsupported, cross-group, duplicate, and unbalanced bundle data", () => {
+  const { group, records } = fixture();
+  const bundle = createGroupBundle(group, records, "2026-03-22T12:00:00.000Z");
+  expect(bundle.success).toBe(true);
+  if (!bundle.success) return;
+
+  const source = JSON.parse(serializeGroupBundle(bundle.value)) as Record<
+    string,
+    unknown
+  >;
+  expect(decodeGroupBundle("{")).toMatchObject({
+    success: false,
+    errors: ["The group bundle is not valid JSON."],
+  });
+  expect(
+    decodeGroupBundle(JSON.stringify({ ...source, version: 2 })),
+  ).toMatchObject({
+    success: false,
+    errors: ["This group bundle version is not supported."],
+  });
+
+  const foreignGroup = structuredClone(source) as typeof source & {
+    records: Array<Record<string, unknown>>;
+  };
+  foreignGroup.records[0].groupId = "other-group";
+  expect(decodeGroupBundle(JSON.stringify(foreignGroup))).toMatchObject({
+    success: false,
+    errors: ["Every bundle record must belong to its group."],
+  });
+
+  const duplicate = structuredClone(source) as typeof source & {
+    records: unknown[];
+  };
+  duplicate.records.push(duplicate.records[0]);
+  expect(decodeGroupBundle(JSON.stringify(duplicate))).toMatchObject({
+    success: false,
+    errors: ["The bundle contains duplicate record IDs."],
+  });
+
+  const unbalanced = structuredClone(source) as typeof source & {
+    records: Array<Record<string, unknown>>;
+  };
+  const expense = unbalanced.records.find(
+    (record) => record.type === "expense-posted",
+  );
+  const postings = expense?.postings as Array<Record<string, unknown>>;
+  postings[0].amount = 999;
+  expect(decodeGroupBundle(JSON.stringify(unbalanced))).toMatchObject({
+    success: false,
+    errors: [
+      "The bundle contains an expense with invalid group references or ledger amounts.",
+    ],
+  });
+});
+
+test("exports an IndexedDB group's exact records and expenses for a round trip", async () => {
+  const repository = createGroupRepository(new IDBFactory());
+  let id = 0;
+  const factories = {
+    createId: () => `record-${id++}`,
+    now: () => "2026-03-22T12:00:00.000Z",
+  };
+  const groupId = await repository.createGroup(
+    {
+      name: "Storage trip",
+      currency: "EUR",
+      minorUnitDigits: 2,
+      memberNames: ["Alex"],
+    },
+    factories,
+  );
+  await repository.addMembers(groupId, ["Sam"], factories);
+  const group = (await repository.listGroups())[0];
+  const expense = createEqualExpenseRecord(
+    {
+      description: "Lunch",
+      amount: "12.34",
+      date: "2026-03-21",
+      payerId: group.members[0].id,
+    },
+    group,
+    factories,
+  );
+  expect(expense.success).toBe(true);
+  if (!expense.success) return;
+  await repository.postExpense(expense.value);
+  const selectedExpense = createSelectedEqualExpenseRecord(
+    {
+      description: "Shared by Alex only",
+      amount: "4.50",
+      date: "2026-03-22",
+      payerId: group.members[0].id,
+      beneficiaryIds: [group.members[0].id],
+    },
+    group,
+    factories,
+  );
+  expect(selectedExpense.success).toBe(true);
+  if (!selectedExpense.success) return;
+  await repository.postExpense(selectedExpense.value);
+
+  const expectedRecords = [
+    ...(await repository.listGroupRecords(groupId)),
+    ...(await repository.listExpenses(groupId)),
+  ];
+  const exported = await exportGroupBundleCommand(
+    repository,
+    groupId,
+    "2026-03-22T12:30:00.000Z",
+  );
+  expect(exported.success).toBe(true);
+  if (!exported.success) return;
+
+  const decoded = decodeGroupBundle(serializeGroupBundle(exported.value));
+  expect(decoded).toMatchObject({
+    success: true,
+    value: {
+      groupId,
+      group: { name: "Storage trip", currency: "EUR" },
+      records: expectedRecords,
+    },
+  });
+  expect(await repository.listGroupRecords("another-group")).toEqual([]);
+});
+
+function fixture(): {
+  group: GroupSummary;
+  records: (GroupRecord | ExpensePostedRecord)[];
+} {
+  const group: GroupSummary = {
+    id: "group-1",
+    name: "Weekend",
+    currency: "EUR",
+    minorUnitDigits: 2,
+    members: [
+      { id: "member-1", name: "Alex" },
+      { id: "member-2", name: "Sam" },
+    ],
+  };
+  const groupRecords: GroupRecord[] = [
+    {
+      id: "record-group",
+      groupId: group.id,
+      type: "group-created",
+      schemaVersion: 1,
+      recordedAt: "2026-03-22T00:00:00.000Z",
+      name: group.name,
+      currency: group.currency,
+      minorUnitDigits: group.minorUnitDigits,
+    },
+    ...group.members.map((member, index) => ({
+      id: `record-member-${index}`,
+      groupId: group.id,
+      type: "member-added" as const,
+      schemaVersion: 1 as const,
+      recordedAt: "2026-03-22T00:00:00.000Z",
+      member,
+    })),
+  ];
+  const expense = createEqualExpenseRecord(
+    {
+      description: "Dinner",
+      amount: "10.00",
+      date: "2026-03-21",
+      payerId: "member-1",
+    },
+    group,
+    { createId: () => "expense-1", now: () => "2026-03-22T00:00:00.000Z" },
+  );
+  if (!expense.success) throw new Error(expense.errors.join(" "));
+  return { group, records: [...groupRecords, expense.value] };
+}
