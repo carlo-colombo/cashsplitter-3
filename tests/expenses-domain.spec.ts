@@ -271,7 +271,7 @@ test("builds one balanced, group-scoped immutable expense journal", () => {
     ),
   ).toMatchObject({
     success: false,
-    errors: ["Choose a payer from this group."],
+    errors: ["Choose an active payer from this group."],
   });
   expect(
     createEqualExpenseRecord(
@@ -285,6 +285,69 @@ test("builds one balanced, group-scoped immutable expense journal", () => {
       { createId: () => "unused", now: () => "unused" },
     ).success,
   ).toBe(false);
+});
+
+test("excludes archived members from new expense payers and splits", () => {
+  const archivedGroup: GroupSummary = {
+    ...group,
+    members: group.members.map((member) =>
+      member.id === "member-b" ? { ...member, archived: true } : member,
+    ),
+  };
+  const factories = { createId: () => "archived-expense", now: () => "time" };
+  const input = {
+    description: "Dinner",
+    amount: "10.00",
+    date: "2026-03-22",
+    payerId: "member-a",
+  };
+  const equal = createEqualExpenseRecord(input, archivedGroup, factories);
+  expect(equal).toMatchObject({
+    success: true,
+    value: {
+      allocations: [
+        { memberId: "member-a", amount: 500 },
+        { memberId: "member-c", amount: 500 },
+      ],
+    },
+  });
+  expect(
+    createEqualExpenseRecord(
+      { ...input, payerId: "member-b" },
+      archivedGroup,
+      factories,
+    ),
+  ).toMatchObject({
+    success: false,
+    errors: ["Choose an active payer from this group."],
+  });
+  expect(
+    createSelectedEqualExpenseRecord(
+      { ...input, beneficiaryIds: ["member-b"] },
+      archivedGroup,
+      factories,
+    ).success,
+  ).toBe(false);
+  expect(
+    createRatioExpenseRecord(
+      { ...input, ratios: [{ memberId: "member-b", weight: 1 }] },
+      archivedGroup,
+      factories,
+    ).success,
+  ).toBe(false);
+  expect(
+    createCustomSplitExpenseRecord(
+      {
+        ...input,
+        allocations: [{ memberId: "member-b", amount: 1000 }],
+      },
+      archivedGroup,
+      factories,
+    ),
+  ).toMatchObject({
+    success: false,
+    errors: [expect.stringContaining("this group")],
+  });
 });
 
 test("splits the selected group members and rejects empty, duplicate, or foreign beneficiaries", () => {

@@ -10,8 +10,10 @@ import type {
   GroupRecord,
   GroupSummary,
   MemberAddedRecord,
+  MemberStatusChangedRecord,
   Validation,
 } from "../domain/groups";
+import { validateMemberStatusHistory } from "../domain/groups";
 
 export type GroupBundleRecord = GroupRecord | LedgerRecord;
 
@@ -129,6 +131,17 @@ export function validateGroupBundle(value: unknown): Validation<GroupBundle> {
   if (!groupCreated || memberIds.size === 0) {
     return invalid("The bundle must contain a group and at least one person.");
   }
+  const groupRecords = validRecords.filter(
+    (record): record is GroupRecord =>
+      record.type === "group-created" ||
+      record.type === "member-added" ||
+      record.type === "member-status-changed",
+  );
+  const statusHistory = validateMemberStatusHistory(
+    groupRecords,
+    value.groupId,
+  );
+  if (!statusHistory.success) return statusHistory;
 
   for (const record of validRecords) {
     if (
@@ -156,6 +169,7 @@ function isGroupBundleRecord(value: unknown): value is GroupBundleRecord {
   return (
     isGroupCreatedRecord(value) ||
     isMemberAddedRecord(value) ||
+    isMemberStatusChangedRecord(value) ||
     isExpensePostedRecord(value) ||
     isSettlementPostedRecord(value)
   );
@@ -176,6 +190,18 @@ function isMemberAddedRecord(value: unknown): value is MemberAddedRecord {
     isObject(value.member) &&
     isNonEmptyString(value.member.id) &&
     isNonEmptyString(value.member.name)
+  );
+}
+
+function isMemberStatusChangedRecord(
+  value: unknown,
+): value is MemberStatusChangedRecord {
+  return (
+    hasRecordMetadata(value, "member-status-changed") &&
+    isNonEmptyString(value.memberId) &&
+    (value.status === "active" || value.status === "archived") &&
+    (value.previousStatusRecordId === null ||
+      isNonEmptyString(value.previousStatusRecordId))
   );
 }
 

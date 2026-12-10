@@ -1,6 +1,10 @@
 import { type ExpensePostedRecord, formatMinorUnits } from "../domain/expenses";
 import { type GroupMergeConflict, planGroupMerge } from "../domain/group-merge";
-import type { Validation } from "../domain/groups";
+import {
+  type GroupRecord,
+  type Validation,
+  validateMemberStatusHistory,
+} from "../domain/groups";
 import type { GroupBundle, GroupBundleRecord } from "../share/group-bundle";
 import { decodeGroupBundle } from "../share/group-bundle";
 import type { GroupRepository } from "../storage/groups";
@@ -159,6 +163,20 @@ async function checkMerge(
       bundle.records,
       existingRecords,
     );
+    const groupHistory = [...existingRecords, ...plan.additions].filter(
+      (record): record is GroupRecord =>
+        record.groupId === bundle.groupId &&
+        (record.type === "group-created" ||
+          record.type === "member-added" ||
+          record.type === "member-status-changed"),
+    );
+    const statusHistory = validateMemberStatusHistory(
+      groupHistory,
+      bundle.groupId,
+    );
+    if (!statusHistory.success) {
+      return { success: false, errors: statusHistory.errors };
+    }
     return {
       success: true,
       value: {
@@ -220,6 +238,9 @@ function summarizeRecord(
   if (record.type === "group-created") return "Group created";
   if (record.type === "member-added")
     return `Person added: ${record.member.name}`;
+  if (record.type === "member-status-changed") {
+    return `Person ${record.status === "archived" ? "archived" : "restored"}: ${names.get(record.memberId)}`;
+  }
   if (record.type === "settlement-posted") {
     return `${names.get(record.debtorId)} paid ${names.get(record.creditorId)} · ${formatMinorUnits(record.amount, minorUnitDigits, record.currency)}`;
   }

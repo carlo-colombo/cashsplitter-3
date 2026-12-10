@@ -7,7 +7,11 @@ import {
   type GroupMergeRecordSummary,
   previewGroupBundleCommand,
 } from "../application/group-import";
-import { addMemberCommand, createGroupCommand } from "../application/groups";
+import {
+  addMemberCommand,
+  changeMemberStatusCommand,
+  createGroupCommand,
+} from "../application/groups";
 import {
   type ModelContextRegistrar,
   registerWebMcpTools,
@@ -265,6 +269,38 @@ export function App({
     setImportError("");
   }
 
+  async function handleMemberStatusChange(
+    member: GroupSummary["members"][number],
+    status: "active" | "archived",
+  ) {
+    if (!selectedGroup) return;
+    setSaveError("");
+    try {
+      const result = await changeMemberStatusCommand(
+        repository,
+        selectedGroup.id,
+        member.id,
+        status,
+        newRecordFactories(),
+        (validatedMember, nextStatus, group) =>
+          window.confirm(
+            `${nextStatus === "archived" ? "Archive" : "Restore"} “${validatedMember.name}” in “${group.name}”?`,
+          ),
+      );
+      if (!result.success) {
+        setMemberErrors(result.errors);
+        return;
+      }
+      if ("cancelled" in result) return;
+      setMemberErrors([]);
+      setGroups(await repository.listGroups());
+    } catch (error) {
+      setSaveError(
+        errorMessage(error, "Could not change this person's status."),
+      );
+    }
+  }
+
   async function handleAddMember(
     event: SubmitEvent & { currentTarget: HTMLFormElement },
   ) {
@@ -362,7 +398,25 @@ export function App({
                 <h3 id="people-title">People</h3>
                 <ul class="member-list">
                   {selectedGroup.members.map((member) => (
-                    <li key={member.id}>{member.name}</li>
+                    <li key={member.id}>
+                      <span>
+                        {member.name}
+                        {member.archived ? " (archived)" : ""}
+                      </span>
+                      <button
+                        class="secondary-button"
+                        type="button"
+                        aria-label={`${member.archived ? "Restore" : "Archive"} ${member.name}`}
+                        onClick={() =>
+                          void handleMemberStatusChange(
+                            member,
+                            member.archived ? "active" : "archived",
+                          )
+                        }
+                      >
+                        {member.archived ? "Restore" : "Archive"}
+                      </button>
+                    </li>
                   ))}
                 </ul>
                 <form class="group-form" onSubmit={handleAddMember}>
@@ -427,8 +481,15 @@ export function App({
                       >
                         <strong>{group.name}</strong>
                         <span>
-                          {group.currency} · {group.members.length}{" "}
-                          {group.members.length === 1 ? "person" : "people"}
+                          {group.currency} ·{" "}
+                          {
+                            group.members.filter(({ archived }) => !archived)
+                              .length
+                          }{" "}
+                          {group.members.filter(({ archived }) => !archived)
+                            .length === 1
+                            ? "active person"
+                            : "active people"}
                         </span>
                       </button>
                     </li>

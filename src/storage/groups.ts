@@ -14,8 +14,11 @@ import {
   type GroupRecord,
   type GroupSummary,
   type MemberAddedRecord,
+  type MemberStatusChangedRecord,
   projectGroups,
   type RecordFactories,
+  validateMemberStatusAppend,
+  validateMemberStatusHistory,
 } from "../domain/groups";
 
 const databaseName = "cashsplitter";
@@ -51,6 +54,7 @@ export type GroupRepository = {
     names: readonly string[],
     factories: RecordFactories,
   ) => Promise<void>;
+  appendMemberStatus: (record: MemberStatusChangedRecord) => Promise<void>;
 };
 
 function assertGroupImportAvailable(
@@ -78,6 +82,16 @@ function assertGroupImportAvailable(
   if (existingRecords.some((record) => record.groupId === groupId)) {
     throw new Error("A group with this ID already exists on this device.");
   }
+  const statusHistory = validateMemberStatusHistory(
+    incomingRecords.filter(
+      (record): record is GroupRecord =>
+        record.type === "group-created" ||
+        record.type === "member-added" ||
+        record.type === "member-status-changed",
+    ),
+    groupId,
+  );
+  if (!statusHistory.success) throw new Error(statusHistory.errors.join(" "));
   const existingIds = new Set(existingRecords.map(({ id }) => id));
   if (incomingRecords.some(({ id }) => existingIds.has(id))) {
     throw new Error(
@@ -217,7 +231,9 @@ export function createGroupRepository(
       projectGroups(
         records.filter(
           (record): record is GroupRecord =>
-            record.type === "group-created" || record.type === "member-added",
+            record.type === "group-created" ||
+            record.type === "member-added" ||
+            record.type === "member-status-changed",
         ),
       ),
     );
@@ -231,7 +247,9 @@ export function createGroupRepository(
     return readRecords().then((records) =>
       records.filter(
         (record): record is GroupRecord =>
-          (record.type === "group-created" || record.type === "member-added") &&
+          (record.type === "group-created" ||
+            record.type === "member-added" ||
+            record.type === "member-status-changed") &&
           record.groupId === groupId,
       ),
     );
@@ -305,6 +323,20 @@ export function createGroupRepository(
             throw new Error(
               `The merge is blocked by ${plan.conflicts.length} record conflict${plan.conflicts.length === 1 ? "" : "s"}.`,
             );
+          }
+          const groupHistory = [...savedRecords, ...plan.additions].filter(
+            (record): record is GroupRecord =>
+              record.groupId === groupId &&
+              (record.type === "group-created" ||
+                record.type === "member-added" ||
+                record.type === "member-status-changed"),
+          );
+          const statusHistory = validateMemberStatusHistory(
+            groupHistory,
+            groupId,
+          );
+          if (!statusHistory.success) {
+            throw new Error(statusHistory.errors.join(" "));
           }
           for (const record of plan.additions) store.add(record);
         } catch (error) {
@@ -404,18 +436,34 @@ export function createGroupRepository(
             candidate.type === "group-created" &&
             candidate.groupId === record.groupId,
         );
+        const groupHistory = records.filter(
+          (candidate): candidate is GroupRecord =>
+            candidate.groupId === record.groupId &&
+            (candidate.type === "group-created" ||
+              candidate.type === "member-added" ||
+              candidate.type === "member-status-changed"),
+        );
+        const statusHistory = validateMemberStatusHistory(
+          groupHistory,
+          record.groupId,
+        );
+        const projectedGroup = projectGroups(groupHistory).find(
+          ({ id }) => id === record.groupId,
+        );
         const members = new Set(
-          records
-            .filter(
-              (candidate): candidate is MemberAddedRecord =>
-                candidate.type === "member-added" &&
-                candidate.groupId === record.groupId,
-            )
-            .map((candidate) => candidate.member.id),
+          projectedGroup?.members
+            .filter(({ archived }) => !archived)
+            .map(({ id }) => id),
         );
 
+        if (!statusHistory.success) {
+          abortReason = new Error(statusHistory.errors.join(" "));
+          transaction.abort();
+          return;
+        }
         if (
           !group ||
+          !projectedGroup ||
           group.currency !== record.currency ||
           group.minorUnitDigits !== record.minorUnitDigits
         ) {
@@ -629,6 +677,62 @@ export function createGroupRepository(
     });
   }
 
+  async function appendMemberStatus(
+    record: MemberStatusChangedRecord,
+  ): Promise<void> {
+    const database = await openDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(recordStoreName, "readwrite");
+      const store = transaction.objectStore(recordStoreName);
+      const existingRecords = store.getAll();
+      let abortReason: Error | undefined;
+
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () =>
+        reject(
+          abortReason ??
+            transaction.error ??
+            new Error("Could not change this person's status."),
+        );
+      transaction.onerror = () =>
+        reject(
+          abortReason ??
+            transaction.error ??
+            new Error("Could not change this person's status."),
+        );
+
+      existingRecords.onsuccess = () => {
+        const groupRecords = (existingRecords.result as StoredRecord[]).filter(
+          (candidate): candidate is GroupRecord =>
+            candidate.groupId === record.groupId &&
+            (candidate.type === "group-created" ||
+              candidate.type === "member-added" ||
+              candidate.type === "member-status-changed"),
+        );
+        if (
+          !groupRecords.some((candidate) => candidate.type === "group-created")
+        ) {
+          abortReason = new Error("Choose a saved group.");
+          transaction.abort();
+          return;
+        }
+        const validation = validateMemberStatusAppend(record, groupRecords);
+        if (!validation.success) {
+          abortReason = new Error(validation.errors.join(" "));
+          transaction.abort();
+          return;
+        }
+        store.add(record);
+      };
+      existingRecords.onerror = () => {
+        abortReason =
+          existingRecords.error ??
+          new Error("Could not validate this person's status.");
+        transaction.abort();
+      };
+    });
+  }
+
   function appendRecords(records: readonly GroupRecord[]): Promise<void> {
     return openDatabase().then(
       (database) =>
@@ -712,5 +816,6 @@ export function createGroupRepository(
     postSettlement,
     createGroup,
     addMembers,
+    appendMemberStatus,
   };
 }

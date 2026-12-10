@@ -65,6 +65,7 @@ test("registers scoped schemas and safety hints through the injected registrar",
     "list_groups",
     "create_group",
     "add_member",
+    "archive_group_member",
     "post_equal_expense",
     "post_selected_equal_split",
     "post_ratio_split",
@@ -98,6 +99,9 @@ test("registers scoped schemas and safety hints through the injected registrar",
     consequentialHint: true,
   });
   expect(tools.get("add_member")?.annotations).toEqual({
+    consequentialHint: true,
+  });
+  expect(tools.get("archive_group_member")?.annotations).toEqual({
     consequentialHint: true,
   });
   expect(tools.get("post_equal_expense")?.annotations).toEqual({
@@ -178,6 +182,13 @@ test("registers scoped schemas and safety hints through the injected registrar",
   });
   expect(tools.get("add_member")?.inputSchema).toMatchObject({
     required: ["groupId", "name"],
+    additionalProperties: false,
+  });
+  expect(tools.get("archive_group_member")?.inputSchema).toMatchObject({
+    properties: {
+      status: { type: "string", enum: ["archived", "active"] },
+    },
+    required: ["groupId", "memberId", "status"],
     additionalProperties: false,
   });
   expect(tools.get("post_equal_expense")?.inputSchema).toMatchObject({
@@ -300,7 +311,7 @@ test("catches asynchronous registration failures without rejecting", async () =>
 
 test("validates inputs, enforces group IDs, and cancels writes without changing storage", async () => {
   const setup = makeDependencies();
-  setup.confirmAnswers.push(false, false, false, false, false);
+  setup.confirmAnswers.push(false, false, false, false, false, false);
   const registrar = collectTools();
   await registerWebMcpTools(registrar.registrar, setup.dependencies);
   const tools = registrar.tools;
@@ -330,6 +341,22 @@ test("validates inputs, enforces group IDs, and cancels writes without changing 
         { signal: new AbortController().signal },
       ),
   ).rejects.toThrow("Enter a person's name");
+  await expect(
+    tools
+      .get("archive_group_member")
+      ?.execute(
+        { groupId: "outside-group", memberId: "member-1", status: "archived" },
+        { signal: new AbortController().signal },
+      ),
+  ).rejects.toThrow("Choose a saved group");
+  await expect(
+    tools
+      .get("archive_group_member")
+      ?.execute(
+        { groupId: "group-1", memberId: "outside-member", status: "archived" },
+        { signal: new AbortController().signal },
+      ),
+  ).rejects.toThrow("Choose a person from this group");
   expect(setup.confirmations).toEqual([]);
 
   await expect(
@@ -345,6 +372,14 @@ test("validates inputs, enforces group IDs, and cancels writes without changing 
       .get("add_member")
       ?.execute(
         { groupId: "group-1", name: "Taylor" },
+        { signal: new AbortController().signal },
+      ),
+  ).resolves.toEqual({ status: "cancelled" });
+  await expect(
+    tools
+      .get("archive_group_member")
+      ?.execute(
+        { groupId: "group-1", memberId: "member-1", status: "archived" },
         { signal: new AbortController().signal },
       ),
   ).resolves.toEqual({ status: "cancelled" });
@@ -371,7 +406,7 @@ test("validates inputs, enforces group IDs, and cancels writes without changing 
       },
       { signal: new AbortController().signal },
     ),
-  ).rejects.toThrow("Choose a payer from this group");
+  ).rejects.toThrow("Choose an active payer from this group");
   await expect(
     tools.get("post_equal_expense")?.execute(
       {
@@ -986,6 +1021,71 @@ test("uses the IndexedDB repository for validated, group-scoped tools", async ()
   ]);
 });
 
+test("archives and restores the same member through the confirmed WebMCP command", async () => {
+  const repository = createGroupRepository(new IDBFactory());
+  let nextId = 0;
+  const factories = () => ({
+    createId: () => `archive-tool-${nextId++}`,
+    now: () => "2026-03-22T00:00:00.000Z",
+  });
+  const groupId = await repository.createGroup(
+    {
+      name: "Member status",
+      currency: "EUR",
+      minorUnitDigits: 2,
+      memberNames: ["Alex"],
+    },
+    factories(),
+  );
+  const memberId = (await repository.listGroups())[0].members[0].id;
+  const confirmations: string[] = [];
+  const registrar = collectTools();
+  await registerWebMcpTools(registrar.registrar, {
+    repository,
+    factories,
+    confirm: (message) => {
+      confirmations.push(message);
+      return true;
+    },
+    navigateHome: () => undefined,
+    updateActions: () => null,
+  });
+  const tool = registrar.tools.get("archive_group_member");
+  const invokeStatus = (status: "active" | "archived") =>
+    tool?.execute(
+      { groupId, memberId, status },
+      { signal: new AbortController().signal },
+    );
+
+  await expect(invokeStatus("archived")).resolves.toEqual({
+    status: "updated",
+    groupId,
+    memberId,
+    memberStatus: "archived",
+  });
+  await expect(invokeStatus("active")).resolves.toEqual({
+    status: "updated",
+    groupId,
+    memberId,
+    memberStatus: "active",
+  });
+  await expect(repository.listGroups()).resolves.toMatchObject([
+    { members: [{ id: memberId, name: "Alex" }] },
+  ]);
+  expect(
+    (await repository.listGroupRecords(groupId)).filter(
+      (record) => record.type === "member-status-changed",
+    ),
+  ).toMatchObject([
+    { memberId, status: "archived", previousStatusRecordId: null },
+    { memberId, status: "active" },
+  ]);
+  expect(confirmations).toEqual([
+    "Archive “Alex” in “Member status”?",
+    "Restore “Alex” in “Member status”?",
+  ]);
+});
+
 test("keeps the manual group flow usable when document.modelContext is absent", async ({
   page,
 }) => {
@@ -994,6 +1094,7 @@ test("keeps the manual group flow usable when document.modelContext is absent", 
     () => "modelContext" in document && Boolean(document.modelContext),
   );
   test.skip(webmcpAvailable, "This browser exposes WebMCP.");
+  page.on("dialog", (dialog) => dialog.accept());
 
   await page.getByLabel("Group name").fill("Manual fallback");
   await page.getByLabel("People, one name per line").fill("Alex");
@@ -1006,6 +1107,10 @@ test("keeps the manual group flow usable when document.modelContext is absent", 
   await expect(
     page.getByRole("region", { name: "People" }).getByRole("listitem"),
   ).toHaveCount(2);
+  await page.getByRole("button", { name: "Archive Sam" }).click();
+  await expect(page.getByText("Sam (archived)")).toBeVisible();
+  await page.getByRole("button", { name: "Restore Sam" }).click();
+  await expect(page.getByText("Sam (archived)")).toHaveCount(0);
 
   await page.getByLabel("Description").fill("Custom dinner");
   await page.getByLabel("Amount (EUR)").fill("10.00");
@@ -1063,6 +1168,7 @@ test("smoke-tests tool registration when the browser supports WebMCP", async ({
         "list_groups",
         "create_group",
         "add_member",
+        "archive_group_member",
         "post_equal_expense",
         "post_selected_equal_split",
         "post_ratio_split",
@@ -1272,7 +1378,9 @@ function makeDependencies() {
       groupRecords.push(
         ...records.filter(
           (record): record is GroupRecord =>
-            record.type === "group-created" || record.type === "member-added",
+            record.type === "group-created" ||
+            record.type === "member-added" ||
+            record.type === "member-status-changed",
         ),
       );
       settlements.push(
@@ -1300,7 +1408,9 @@ function makeDependencies() {
       groupRecords.push(
         ...plan.additions.filter(
           (record): record is GroupRecord =>
-            record.type === "group-created" || record.type === "member-added",
+            record.type === "group-created" ||
+            record.type === "member-added" ||
+            record.type === "member-status-changed",
         ),
       );
       expenses.push(
@@ -1347,6 +1457,15 @@ function makeDependencies() {
         ...names.map((name) => ({ id: `member-${nextMember++}`, name })),
       );
       writes.push(`add:${groupId}`);
+    },
+    appendMemberStatus: async (record) => {
+      const group = groups.find((candidate) => candidate.id === record.groupId);
+      const member = group?.members.find(({ id }) => id === record.memberId);
+      if (!member) throw new Error("Choose a person from this group.");
+      if (record.status === "archived") member.archived = true;
+      else delete member.archived;
+      groupRecords.push(structuredClone(record));
+      writes.push(`status:${record.groupId}:${record.status}`);
     },
   };
 

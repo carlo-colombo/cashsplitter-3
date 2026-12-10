@@ -13,9 +13,13 @@ test("creates a group, adds a person, then reloads and opens the saved group", a
     page.getByRole("heading", { name: "Weekend trip" }),
   ).toBeVisible();
   await expect(page.getByText("Currency: USD")).toBeVisible();
-  expect(await page.getByRole("listitem").allTextContents()).toEqual(
-    expect.arrayContaining(["Alex", "Sam"]),
-  );
+  expect(
+    await page
+      .getByRole("region", { name: "People" })
+      .getByRole("listitem")
+      .locator("span")
+      .allTextContents(),
+  ).toEqual(expect.arrayContaining(["Alex", "Sam"]));
 
   await page.getByLabel("Add a person").fill("Taylor");
   await page.getByRole("button", { name: "Add person" }).click();
@@ -23,7 +27,7 @@ test("creates a group, adds a person, then reloads and opens the saved group", a
     .getByRole("region", { name: "People" })
     .getByRole("listitem");
   await expect(people).toHaveCount(3);
-  const displayedNames = await people.allTextContents();
+  const displayedNames = await people.locator("span").allTextContents();
   expect(displayedNames).toEqual(
     expect.arrayContaining(["Alex", "Sam", "Taylor"]),
   );
@@ -39,6 +43,7 @@ test("creates a group, adds a person, then reloads and opens the saved group", a
     await page
       .getByRole("region", { name: "People" })
       .getByRole("listitem")
+      .locator("span")
       .allTextContents(),
   ).toEqual(displayedNames);
 });
@@ -67,10 +72,10 @@ test("defaults new groups to EUR while preserving explicitly selected currencies
   await page.reload();
   await expect(
     page.getByRole("button", { name: "Open USD group" }),
-  ).toContainText("USD · 1 person");
+  ).toContainText("USD · 1 active person");
   await expect(
     page.getByRole("button", { name: "Open EUR group" }),
-  ).toContainText("EUR · 1 person");
+  ).toContainText("EUR · 1 active person");
 });
 
 test("creates and reopens a group offline after the shell service worker is ready", async ({
@@ -103,7 +108,7 @@ test("creates and reopens a group offline after the shell service worker is read
   await page.getByRole("button", { name: "Back to groups" }).click();
   await page.reload();
   await page.getByRole("button", { name: "Open Offline weekend" }).click();
-  expect(await people.allTextContents()).toEqual(
+  expect(await people.locator("span").allTextContents()).toEqual(
     expect.arrayContaining(["Alex", "Sam"]),
   );
 });

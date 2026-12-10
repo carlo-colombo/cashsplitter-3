@@ -52,11 +52,12 @@ export function ExpensePanel({
   const [settlementSaveError, setSettlementSaveError] = useState("");
   const [settlementSaving, setSettlementSaving] = useState(false);
   const names = new Map(group.members.map(({ id, name }) => [id, name]));
+  const activeMembers = group.members.filter(({ archived }) => !archived);
   const parsedAmount = amount.trim()
     ? parseMinorUnits(amount, group.minorUnitDigits)
     : null;
   const selectedBeneficiaryIds =
-    beneficiaryIds ?? group.members.map(({ id }) => id);
+    beneficiaryIds ?? activeMembers.map(({ id }) => id);
   const customAllocations = customAllocationsFor(
     selectedBeneficiaryIds,
     customAmounts,
@@ -228,7 +229,7 @@ export function ExpensePanel({
 
   function toggleBeneficiary(memberId: string, checked: boolean) {
     setBeneficiaryIds((current) => {
-      const selected = current ?? group.members.map(({ id }) => id);
+      const selected = current ?? activeMembers.map(({ id }) => id);
       if (checked) {
         return selected.includes(memberId) ? selected : [...selected, memberId];
       }
@@ -295,10 +296,10 @@ export function ExpensePanel({
           <select
             id="expense-payer"
             name="payerId"
-            defaultValue={group.members[0]?.id}
+            defaultValue={activeMembers[0]?.id}
             required
           >
-            {group.members.map((member) => (
+            {activeMembers.map((member) => (
               <option key={member.id} value={member.id}>
                 {member.name}
               </option>
@@ -306,7 +307,7 @@ export function ExpensePanel({
           </select>
           <fieldset class="beneficiary-options">
             <legend>People sharing this expense</legend>
-            {group.members.map((member) => (
+            {activeMembers.map((member) => (
               <label key={member.id}>
                 <input
                   type="checkbox"
@@ -422,7 +423,12 @@ export function ExpensePanel({
               </p>
             )}
           </section>
-          <button type="submit" disabled={saving}>
+          {activeMembers.length === 0 && (
+            <p class="empty-state">
+              Restore a person before adding a new expense.
+            </p>
+          )}
+          <button type="submit" disabled={saving || activeMembers.length === 0}>
             {saving ? "Saving…" : "Post expense"}
           </button>
           <ValidationMessages messages={errors} />

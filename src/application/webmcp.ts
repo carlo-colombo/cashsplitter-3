@@ -34,7 +34,11 @@ import {
   previewGroupImportCommand,
   previewGroupMergeCommand,
 } from "./group-import";
-import { addMemberCommand, createGroupCommand } from "./groups";
+import {
+  addMemberCommand,
+  changeMemberStatusCommand,
+  createGroupCommand,
+} from "./groups";
 import { postSettlementCommand } from "./settlements";
 
 type JsonSchema = Record<string, unknown>;
@@ -330,6 +334,52 @@ function createWebMcpTools(dependencies: WebMcpDependencies): Tool[] {
         groupId,
         memberCount: updatedGroup.members.length,
       };
+    },
+  });
+
+  register({
+    name: "archive_group_member",
+    title: "Archive or restore a group member",
+    description:
+      "Archive or restore one person in a saved group after explicit confirmation; restoring keeps the same member ID.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        groupId: { type: "string", minLength: 1 },
+        memberId: { type: "string", minLength: 1 },
+        status: { type: "string", enum: ["archived", "active"] },
+      },
+      required: ["groupId", "memberId", "status"],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["updated", "cancelled"] },
+        groupId: { type: "string" },
+        memberId: { type: "string" },
+        memberStatus: { type: "string", enum: ["active", "archived"] },
+      },
+      required: ["status"],
+      additionalProperties: false,
+    },
+    annotations: { consequentialHint: true },
+    execute: async (input) => {
+      const { groupId, memberId, status } = parseMemberStatusInput(input);
+      const result = await changeMemberStatusCommand(
+        dependencies.repository,
+        groupId,
+        memberId,
+        status,
+        dependencies.factories(),
+        (member, nextStatus, group) =>
+          dependencies.confirm(
+            `${nextStatus === "archived" ? "Archive" : "Restore"} “${member.name}” in “${group.name}”?`,
+          ),
+      );
+      if (!result.success) throw new Error(result.errors.join(" "));
+      if ("cancelled" in result) return { status: "cancelled" };
+      return { status: "updated", groupId, memberId, memberStatus: status };
     },
   });
 
@@ -1034,4 +1084,25 @@ function parseMemberInput(input: Record<string, unknown>): {
     throw new Error("Provide a saved group ID and a person's name.");
   }
   return { groupId: input.groupId, name: input.name };
+}
+
+function parseMemberStatusInput(input: Record<string, unknown>): {
+  groupId: string;
+  memberId: string;
+  status: "active" | "archived";
+} {
+  if (
+    typeof input.groupId !== "string" ||
+    !input.groupId.trim() ||
+    typeof input.memberId !== "string" ||
+    !input.memberId.trim() ||
+    (input.status !== "active" && input.status !== "archived")
+  ) {
+    throw new Error("Provide a group ID, member ID, and valid member status.");
+  }
+  return {
+    groupId: input.groupId,
+    memberId: input.memberId,
+    status: input.status,
+  };
 }

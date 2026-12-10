@@ -1,6 +1,9 @@
 import {
+  createMemberStatusRecord,
   type GroupDetails,
   type GroupInput,
+  type GroupMember,
+  type GroupSummary,
   type RecordFactories,
   type Validation,
   validateGroupInput,
@@ -27,6 +30,43 @@ export async function createGroupCommand(
     success: true,
     value: await repository.createGroup(validation.value, factories),
   };
+}
+
+export async function changeMemberStatusCommand(
+  repository: GroupRepository,
+  groupId: string,
+  memberId: string,
+  status: "active" | "archived",
+  factories: RecordFactories,
+  confirm?: (
+    member: GroupMember,
+    status: "active" | "archived",
+    group: GroupSummary,
+  ) => boolean,
+): Promise<CommandResult<void>> {
+  const group = (await repository.listGroups()).find(
+    (candidate) => candidate.id === groupId,
+  );
+  if (!group) {
+    return { success: false, errors: ["Choose a saved group."] };
+  }
+  const member = group.members.find((candidate) => candidate.id === memberId);
+  if (!member) {
+    return { success: false, errors: ["Choose a person from this group."] };
+  }
+  const validation = createMemberStatusRecord(
+    group,
+    await repository.listGroupRecords(groupId),
+    memberId,
+    status,
+    factories,
+  );
+  if (!validation.success) return validation;
+  if (confirm && !confirm(member, status, group)) {
+    return { success: true, cancelled: true };
+  }
+  await repository.appendMemberStatus(validation.value);
+  return { success: true, value: undefined };
 }
 
 export async function addMemberCommand(

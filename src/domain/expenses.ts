@@ -166,7 +166,7 @@ export function createEqualExpenseRecord(
     input,
     group,
     factories,
-    group.members.map(({ id }) => id),
+    group.members.filter(({ archived }) => !archived).map(({ id }) => id),
     "equal",
     (total, memberIds) => splitEqual(total, memberIds),
   );
@@ -240,7 +240,10 @@ export function createSelectedEqualExpenseRecord(
   if (
     input.beneficiaryIds.length === 0 ||
     input.beneficiaryIds.some(
-      (memberId) => !group.members.some((member) => member.id === memberId),
+      (memberId) =>
+        !group.members.some(
+          (member) => member.id === memberId && !member.archived,
+        ),
     )
   ) {
     return {
@@ -332,7 +335,10 @@ export function createCustomSplitExpenseRecord(
   }
   if (
     input.allocations.some(
-      ({ memberId }) => !group.members.some((member) => member.id === memberId),
+      ({ memberId }) =>
+        !group.members.some(
+          (member) => member.id === memberId && !member.archived,
+        ),
     )
   ) {
     return {
@@ -365,7 +371,9 @@ export function createRatioExpenseRecord(
       (ratio) =>
         !ratio ||
         typeof ratio.memberId !== "string" ||
-        !group.members.some((member) => member.id === ratio.memberId),
+        !group.members.some(
+          (member) => member.id === ratio.memberId && !member.archived,
+        ),
     )
   ) {
     return {
@@ -407,8 +415,10 @@ function createExpenseRecord(
   const total = parseMinorUnits(input.amount, group.minorUnitDigits);
   if (!total.success) errors.push(...total.errors);
 
-  const payer = group.members.find((member) => member.id === input.payerId);
-  if (!payer) errors.push("Choose a payer from this group.");
+  const payer = group.members.find(
+    (member) => member.id === input.payerId && !member.archived,
+  );
+  if (!payer) errors.push("Choose an active payer from this group.");
 
   if (errors.length > 0 || !total.success || !payer) {
     return { success: false, errors };

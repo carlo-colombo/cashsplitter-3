@@ -1,10 +1,13 @@
 import { expect, test } from "@playwright/test";
 import {
   createGroupRecords,
+  createMemberStatusRecord,
   type GroupRecord,
   projectGroups,
+  projectMemberStatus,
   validateGroupInput,
   validateMemberName,
+  validateMemberStatusHistory,
 } from "../src/domain/groups";
 
 test("validates supported currencies and derives their standard precision", () => {
@@ -56,6 +59,109 @@ test("validates a person's display name", () => {
   expect(validateMemberName("  ")).toEqual({
     success: false,
     errors: ["Enter a person's name."],
+  });
+});
+
+test("archives and restores a member through append-only, group-scoped status records", () => {
+  const records: GroupRecord[] = [
+    {
+      id: "group-record",
+      groupId: "group-1",
+      type: "group-created",
+      schemaVersion: 1,
+      recordedAt: "2026-03-22T00:00:00.000Z",
+      name: "Weekend",
+      currency: "EUR",
+      minorUnitDigits: 2,
+    },
+    {
+      id: "member-record",
+      groupId: "group-1",
+      type: "member-added",
+      schemaVersion: 1,
+      recordedAt: "2026-03-22T00:00:00.000Z",
+      member: { id: "member-1", name: "Alex" },
+    },
+  ];
+  let nextId = 0;
+  let group = projectGroups(records)[0];
+  const archived = createMemberStatusRecord(
+    group,
+    records,
+    "member-1",
+    "archived",
+    { createId: () => `status-${++nextId}`, now: () => "time-1" },
+  );
+  expect(archived).toMatchObject({
+    success: true,
+    value: {
+      type: "member-status-changed",
+      memberId: "member-1",
+      status: "archived",
+      previousStatusRecordId: null,
+    },
+  });
+  if (!archived.success) return;
+
+  const archivedRecords = [...records, archived.value];
+  group = projectGroups(archivedRecords)[0];
+  expect(group.members).toEqual([
+    { id: "member-1", name: "Alex", archived: true },
+  ]);
+  expect(
+    createMemberStatusRecord(group, archivedRecords, "member-1", "archived", {
+      createId: () => "unused",
+      now: () => "time-2",
+    }),
+  ).toMatchObject({
+    success: false,
+    errors: ["This person is already archived."],
+  });
+
+  const restored = createMemberStatusRecord(
+    group,
+    archivedRecords,
+    "member-1",
+    "active",
+    { createId: () => `status-${++nextId}`, now: () => "time-2" },
+  );
+  expect(restored).toMatchObject({
+    success: true,
+    value: {
+      type: "member-status-changed",
+      memberId: "member-1",
+      status: "active",
+      previousStatusRecordId: archived.value.id,
+    },
+  });
+  if (!restored.success) return;
+
+  const restoredRecords = [...archivedRecords, restored.value];
+  expect(projectMemberStatus(restoredRecords, "group-1", "member-1")).toEqual({
+    success: true,
+    value: { status: "active", headRecordId: restored.value.id },
+  });
+  expect(projectGroups([...records, restored.value, archived.value])).toEqual(
+    projectGroups(restoredRecords),
+  );
+  expect(projectGroups(restoredRecords)[0].members).toEqual([
+    { id: "member-1", name: "Alex" },
+  ]);
+  expect(validateMemberStatusHistory(restoredRecords, "group-1")).toEqual({
+    success: true,
+    value: undefined,
+  });
+  expect(
+    createMemberStatusRecord(
+      group,
+      archivedRecords,
+      "outside-member",
+      "active",
+      { createId: () => "unused", now: () => "time-3" },
+    ),
+  ).toMatchObject({
+    success: false,
+    errors: ["Choose a person from this group."],
   });
 });
 
