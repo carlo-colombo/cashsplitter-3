@@ -1,4 +1,4 @@
-import type { ExpensePostedRecord } from "../domain/expenses";
+import { type ExpensePostedRecord, splitEqual } from "../domain/expenses";
 import type {
   GroupCreatedRecord,
   GroupRecord,
@@ -237,6 +237,15 @@ function isValidExpense(
     allocationTotal += BigInt(allocation.amount);
   }
   if (allocationTotal !== BigInt(record.total)) return false;
+  const expectedAllocations = splitEqual(record.total, [...allocations.keys()]);
+  if (
+    !expectedAllocations.success ||
+    expectedAllocations.value.some(
+      ({ memberId, amount }) => allocations.get(memberId) !== amount,
+    )
+  ) {
+    return false;
+  }
 
   const debitTotals = new Map<string, number>();
   const credits = record.postings.filter(({ side }) => side === "credit");

@@ -87,6 +87,38 @@ test("rejects unsupported, cross-group, duplicate, and unbalanced bundle data", 
       "The bundle contains an expense with invalid group references or ledger amounts.",
     ],
   });
+
+  const uneven = structuredClone(source) as typeof source & {
+    records: Array<Record<string, unknown>>;
+  };
+  const unevenExpense = uneven.records.find(
+    (record) => record.type === "expense-posted",
+  );
+  const allocations = unevenExpense?.allocations as Array<{
+    memberId: string;
+    amount: number;
+  }>;
+  allocations[0].amount += 1;
+  allocations[1].amount -= 1;
+  const balancedPostings = unevenExpense?.postings as Array<{
+    memberId: string;
+    side: string;
+    amount: number;
+  }>;
+  for (const posting of balancedPostings) {
+    const allocation = allocations.find(
+      ({ memberId }) => memberId === posting.memberId,
+    );
+    if (posting.side === "debit" && allocation) {
+      posting.amount = allocation.amount;
+    }
+  }
+  expect(decodeGroupBundle(JSON.stringify(uneven))).toMatchObject({
+    success: false,
+    errors: [
+      "The bundle contains an expense with invalid group references or ledger amounts.",
+    ],
+  });
 });
 
 test("exports an IndexedDB group's exact records and expenses for a round trip", async () => {
