@@ -118,7 +118,7 @@ Import flow:
 3. Display counts and relevant conflict details without changing IndexedDB.
 4. On explicit confirmation, append the validated additions in one IndexedDB transaction. Cancel or any validation failure leaves storage unchanged.
 
-Use `navigator.share({ files })` when file sharing is supported and the platform accepts the file; feature-detect the API and `canShare`. Otherwise offer a downloaded bundle. Import uses a file input on every platform.
+Always show a Save/Download-to-file action for export on every platform; do not feature-detect to hide or gate it. Web Share can be an additional action after explicit user input, but it never replaces Save. Always show an in-app file picker for import on every platform; do not feature-detect to hide or disable it. Android share-target delivery is additive.
 
 For current stable Chrome on Android, declare a Web Share Target in the web app manifest for CashSplitter JSON bundle files. For example:
 
