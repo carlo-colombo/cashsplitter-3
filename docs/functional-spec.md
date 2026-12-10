@@ -38,10 +38,10 @@ Validation rejects zero/negative totals, empty payers or beneficiaries, non-fini
 
 ## 5. Share and import
 
-- A user can share a group's portable data bundle using the Web Share API where supported. Share only after an explicit user action; the user sees which group/data is being shared.
+- A user can save a group's portable data bundle to a file on every platform. The Save/Download action is always visible and is never hidden by platform or capability detection. Web Share may be offered as an additional action after explicit user input; it never replaces or gates saving to a file.
 - The bundle contains a format identifier and version, stable group ID, group metadata, stable member IDs, and append-only records needed to reconstruct the ledger. It contains no secrets or account credentials.
 - On current stable Chrome for Android, the installed PWA is registered as a share target for CashSplitter bundle files. Choosing CashSplitter from Android's share sheet opens the import preview for the received file; the app never imports automatically.
-- If file sharing or share-target registration is unsupported or unavailable, provide an explicit download/export fallback and an in-app file picker for import. Other Android browsers retain the file-picker path but are not promised share-target support.
+- Always provide an in-app file picker for import and an explicit Save/Download-to-file action for export on every platform, without feature detection gating either control. Android share-target delivery is additive; other Android browsers retain the same picker and save-file actions without a share-target support promise.
 - Importing a new group creates a local copy. Importing a bundle for a group already on the device opens a **preview before any write**.
 - The preview reports records to add, already-present records to skip, and conflicts/errors. Matching immutable IDs with identical canonical content are duplicates. Same ID with different content, invalid group/member references, invalid amounts, unsupported versions, or unbalanced transactions block the merge; never silently overwrite local records.
 - On confirmation, append only validated, missing records. The operation must be idempotent: importing the same bundle again adds no duplicates and does not change balances.
