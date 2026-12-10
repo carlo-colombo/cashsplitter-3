@@ -75,8 +75,16 @@ test("does not allow paying a creditor more than their positive balance", async 
   await page.getByLabel("Amount (EUR)", { exact: true }).fill("10.00");
   await page.getByLabel("Paid by").selectOption({ label: "Alex" });
   await page.getByRole("button", { name: "Post expense" }).click();
+  const ledger = page.getByRole("region", { name: "Ledger history" });
+  await expect(ledger.getByRole("listitem")).toHaveCount(2);
 
-  await page.getByLabel("Debtor").selectOption({ label: "Blair owes €6.66" });
+  const debtor = page.getByLabel("Debtor", { exact: true });
+  const blairOption = debtor
+    .locator("option")
+    .filter({ hasText: "Blair owes" });
+  const debtorId = await blairOption.getAttribute("value");
+  if (!debtorId) throw new Error("Blair is not listed as a debtor.");
+  await debtor.selectOption(debtorId);
   await page
     .getByLabel("Creditor", { exact: true })
     .selectOption({ label: "Casey" });
