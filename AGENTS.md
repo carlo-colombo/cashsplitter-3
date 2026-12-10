@@ -15,7 +15,7 @@ This repository is currently **documentation and planning only**. Do not create 
 - No account system or server-side trust is assumed. Exported group files contain private names and financial data; hashes detect accidental mismatch, not malicious tampering or authorship.
 - Mobile-first, accessible operation and useful core behavior without a network connection are requirements, not later polish.
 - The PWA must be installable on current stable Chrome for Android and accept CashSplitter bundle files from its share sheet through a Web Share Target; always retain an in-app file-picker fallback on other platforms.
-- Use TypeScript 7.0.0+ and Vite 8.0.0+. Use Biome for formatting/linting; OXC may replace it when speed is a demonstrated need. Pin and enforce tool versions in CI.
+- Use TypeScript `>7.0.0` and Vite `>8.0.0`. Use Biome for formatting/linting; OXC may replace it when speed is a demonstrated need. Pin and enforce tool versions in CI.
 
 ## Working agreements
 

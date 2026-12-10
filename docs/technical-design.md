@@ -36,7 +36,7 @@ static/         HTML shell, manifest, icons, locally bundled assets
  docs/          product and technical decisions
 ```
 
-Use Node.js, TypeScript 7.0.0 or later, Preact, and Vite 8.0.0 or later for the static SPA. Use Biome for formatting and linting; OXC is an acceptable replacement if speed is a demonstrated need. Pin compatible versions in the lockfile and CI. Hash-based routes are compatible with GitHub Pages project paths. Keep domain logic separate from UI and storage; do not adopt HTMX/service-worker-as-server just because a prototype used it.
+Use Node.js, TypeScript `>7.0.0`, Preact, and Vite `>8.0.0` for the static SPA. Use Biome for formatting and linting; OXC is an acceptable replacement if speed is a demonstrated need. Pin compatible versions in the lockfile and CI. Hash-based routes are compatible with GitHub Pages project paths. Keep domain logic separate from UI and storage; do not adopt HTMX/service-worker-as-server just because a prototype used it.
 
 ## 3. Domain and ledger model
 

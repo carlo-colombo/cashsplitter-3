@@ -19,6 +19,6 @@ A planned mobile-first, offline-first PWA for recording and sharing a trusted gr
 - Amounts use integer minor units and every journal transaction balances.
 - Importing a same-group bundle always shows a preview before any write.
 - Core functionality works offline after the app is installed/loaded.
-- Toolchain baseline: TypeScript 7.0.0+, Vite 8.0.0+, and Biome for formatting/linting (OXC is an allowed speed-oriented alternative).
+- Toolchain baseline: TypeScript `>7.0.0`, Vite `>8.0.0`, and Biome for formatting/linting (OXC is an allowed speed-oriented alternative).
 
 Implementation should begin only after the user asks for it.

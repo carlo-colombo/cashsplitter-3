@@ -55,7 +55,7 @@ Validation rejects zero/negative totals, empty payers or beneficiaries, non-fini
 - User data remains in browser storage on that device unless the user exports it. Explain that browser storage can be cleared and that a shared export contains names and financial details.
 - Static runtime dependencies must be available offline; a CDN-only dependency is not acceptable for the core shell.
 - No analytics, payments, remote API, login, or background sync is in scope for the initial version.
-- The implementation toolchain must use TypeScript 7.0.0 or later and Vite 8.0.0 or later. Use Biome for linting and formatting; OXC may replace it when speed is a demonstrated priority.
+- The implementation toolchain must use TypeScript `>7.0.0` and Vite `>8.0.0`. Use Biome for linting and formatting; OXC may replace it when speed is a demonstrated priority.
 - Testing must include three readable layers: unit tests for one function/object, integration tests for composed functions or a layer boundary such as IndexedDB, and end-to-end tests of the full application running in a browser. Use dependency injection/inversion at real boundaries; do not monkey-patch dependencies in tests.
 - Every user-visible product flow must have readable browser end-to-end tests, using Playwright, Cypress, or an equivalent browser automation tool. Tests should read like short user scenarios, not require knowledge of internal implementation details.
 
