@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import {
   createEqualExpenseRecord,
+  createSelectedEqualExpenseRecord,
   formatMinorUnits,
   parseMinorUnits,
   projectExpenseBalances,
@@ -125,6 +126,86 @@ test("builds one balanced, group-scoped immutable expense journal", () => {
       { createId: () => "unused", now: () => "unused" },
     ).success,
   ).toBe(false);
+});
+
+test("splits the selected group members and rejects empty, duplicate, or foreign beneficiaries", () => {
+  const expense = createSelectedEqualExpenseRecord(
+    {
+      description: "Lunch",
+      amount: "10.01",
+      date: "2026-03-22",
+      payerId: "member-b",
+      beneficiaryIds: ["member-c", "member-a"],
+    },
+    group,
+    {
+      createId: () => "selected-expense",
+      now: () => "2026-03-22T12:00:00.000Z",
+    },
+  );
+  expect(expense).toMatchObject({
+    success: true,
+    value: {
+      allocationMethod: "selected-equal",
+      allocations: [
+        { memberId: "member-a", amount: 501 },
+        { memberId: "member-c", amount: 500 },
+      ],
+      postings: [
+        { memberId: "member-a", side: "debit", amount: 501 },
+        { memberId: "member-c", side: "debit", amount: 500 },
+        { memberId: "member-b", side: "credit", amount: 1001 },
+      ],
+    },
+  });
+  if (expense.success) {
+    expect(expense.value.allocations.map(({ memberId }) => memberId)).toEqual([
+      "member-a",
+      "member-c",
+    ]);
+    expect(
+      expense.value.postings
+        .filter(({ side }) => side === "debit")
+        .reduce((sum, { amount }) => sum + amount, 0),
+    ).toBe(expense.value.total);
+    expect(
+      expense.value.postings
+        .filter(({ side }) => side === "credit")
+        .reduce((sum, { amount }) => sum + amount, 0),
+    ).toBe(expense.value.total);
+  }
+
+  const input = {
+    description: "Lunch",
+    amount: "10.01",
+    date: "2026-03-22",
+    payerId: "member-b",
+  };
+  const factories = { createId: () => "unused", now: () => "unused" };
+  expect(
+    createSelectedEqualExpenseRecord(
+      { ...input, beneficiaryIds: [] },
+      group,
+      factories,
+    ),
+  ).toMatchObject({ success: false });
+  expect(
+    createSelectedEqualExpenseRecord(
+      { ...input, beneficiaryIds: ["member-a", "member-a"] },
+      group,
+      factories,
+    ).success,
+  ).toBe(false);
+  expect(
+    createSelectedEqualExpenseRecord(
+      { ...input, beneficiaryIds: ["outside-group-member"] },
+      group,
+      factories,
+    ),
+  ).toMatchObject({
+    success: false,
+    errors: [expect.stringContaining("this group")],
+  });
 });
 
 test("projects credits minus debits and preserves the group zero-sum invariant", () => {

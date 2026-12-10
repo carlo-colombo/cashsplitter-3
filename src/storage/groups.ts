@@ -32,6 +32,76 @@ export type GroupRepository = {
   ) => Promise<void>;
 };
 
+function hasBalancedExpense(record: ExpensePostedRecord): boolean {
+  if (
+    !Number.isSafeInteger(record.total) ||
+    record.total <= 0 ||
+    !record.payer ||
+    !record.payer.memberId ||
+    !Number.isSafeInteger(record.payer.amount) ||
+    record.payer.amount !== record.total ||
+    (record.allocationMethod !== "equal" &&
+      record.allocationMethod !== "selected-equal") ||
+    !Array.isArray(record.allocations) ||
+    !Array.isArray(record.postings)
+  ) {
+    return false;
+  }
+
+  const allocationIds = new Set<string>();
+  const expectedDebits = new Map<string, number>();
+  let allocated = 0n;
+  for (const allocation of record.allocations) {
+    if (
+      !allocation?.memberId ||
+      allocationIds.has(allocation.memberId) ||
+      !Number.isSafeInteger(allocation.amount) ||
+      allocation.amount < 0
+    ) {
+      return false;
+    }
+    allocationIds.add(allocation.memberId);
+    if (allocation.amount > 0) {
+      expectedDebits.set(allocation.memberId, allocation.amount);
+    }
+    allocated += BigInt(allocation.amount);
+  }
+  if (allocated !== BigInt(record.total)) return false;
+
+  let debits = 0n;
+  let credits = 0n;
+  let creditCount = 0;
+  for (const posting of record.postings) {
+    if (
+      !posting?.memberId ||
+      !Number.isSafeInteger(posting.amount) ||
+      posting.amount <= 0
+    ) {
+      return false;
+    }
+    if (posting.side === "debit") {
+      if (expectedDebits.get(posting.memberId) !== posting.amount) return false;
+      expectedDebits.delete(posting.memberId);
+      debits += BigInt(posting.amount);
+    } else if (posting.side === "credit") {
+      if (
+        posting.memberId !== record.payer.memberId ||
+        posting.amount !== record.total
+      ) {
+        return false;
+      }
+      creditCount += 1;
+      credits += BigInt(posting.amount);
+    } else return false;
+  }
+  return (
+    expectedDebits.size === 0 &&
+    creditCount === 1 &&
+    debits === BigInt(record.total) &&
+    credits === BigInt(record.total)
+  );
+}
+
 export function createGroupRepository(
   databaseFactory: IDBFactory,
 ): GroupRepository {
@@ -95,11 +165,6 @@ export function createGroupRepository(
             )
             .map((candidate) => candidate.member.id),
         );
-        const references = [
-          record.payer.memberId,
-          ...record.allocations.map(({ memberId }) => memberId),
-          ...record.postings.map(({ memberId }) => memberId),
-        ];
 
         if (
           !group ||
@@ -112,6 +177,18 @@ export function createGroupRepository(
           transaction.abort();
           return;
         }
+        if (!hasBalancedExpense(record)) {
+          abortReason = new Error(
+            "Expense allocations and postings must balance.",
+          );
+          transaction.abort();
+          return;
+        }
+        const references = [
+          record.payer.memberId,
+          ...record.allocations.map(({ memberId }) => memberId),
+          ...record.postings.map(({ memberId }) => memberId),
+        ];
         if (references.some((memberId) => !members.has(memberId))) {
           abortReason = new Error("Expense people must belong to this group.");
           transaction.abort();

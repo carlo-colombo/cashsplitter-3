@@ -2,6 +2,7 @@ import {
   type EqualExpenseInput,
   type ExpensePostedRecord,
   formatMinorUnits,
+  type SelectedEqualExpenseInput,
 } from "../domain/expenses";
 import type {
   GroupInput,
@@ -13,7 +14,10 @@ import type {
   UpdateToolActions,
 } from "../pwa/update-actions";
 import type { GroupRepository } from "../storage/groups";
-import { postEqualExpenseCommand } from "./expenses";
+import {
+  postEqualExpenseCommand,
+  postSelectedEqualSplitCommand,
+} from "./expenses";
 import { addMemberCommand, createGroupCommand } from "./groups";
 
 type JsonSchema = Record<string, unknown>;
@@ -274,6 +278,62 @@ function createWebMcpTools(dependencies: WebMcpDependencies): Tool[] {
   });
 
   register({
+    name: "post_selected_equal_split",
+    title: "Post an expense shared by selected people",
+    description:
+      "Post an equal-split expense for selected active members of one saved group after showing the exact shares for confirmation.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        groupId: { type: "string", minLength: 1 },
+        description: { type: "string", minLength: 1 },
+        amount: { type: "string", pattern: "^[0-9]+([.][0-9]+)?$" },
+        date: { type: "string", format: "date" },
+        payerId: { type: "string", minLength: 1 },
+        beneficiaryIds: {
+          type: "array",
+          items: { type: "string", minLength: 1 },
+          minItems: 1,
+          uniqueItems: true,
+        },
+      },
+      required: [
+        "groupId",
+        "description",
+        "amount",
+        "date",
+        "payerId",
+        "beneficiaryIds",
+      ],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["posted", "cancelled"] },
+        recordId: { type: "string" },
+      },
+      required: ["status"],
+      additionalProperties: false,
+    },
+    annotations: { consequentialHint: true },
+    execute: async (input) => {
+      const { groupId, ...expense } = parseSelectedExpenseInput(input);
+      const result = await postSelectedEqualSplitCommand(
+        dependencies.repository,
+        groupId,
+        expense,
+        dependencies.factories(),
+        (record, group) =>
+          dependencies.confirm(expenseConfirmation(record, group)),
+      );
+      if (!result.success) throw new Error(result.errors.join(" "));
+      if ("cancelled" in result) return { status: "cancelled" };
+      return { status: "posted", recordId: result.value };
+    },
+  });
+
+  register({
     name: "navigate_home",
     title: "Go to groups",
     description: "Return to the saved-groups list without changing group data.",
@@ -390,6 +450,21 @@ function parseExpenseInput(
     date: input.date,
     payerId: input.payerId,
   };
+}
+
+function parseSelectedExpenseInput(
+  input: Record<string, unknown>,
+): SelectedEqualExpenseInput & { groupId: string } {
+  const expense = parseExpenseInput(input);
+  if (
+    !Array.isArray(input.beneficiaryIds) ||
+    !input.beneficiaryIds.every(
+      (memberId): memberId is string => typeof memberId === "string",
+    )
+  ) {
+    throw new Error("Provide one or more selected group member IDs.");
+  }
+  return { ...expense, beneficiaryIds: input.beneficiaryIds };
 }
 
 function expenseConfirmation(

@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { IDBFactory } from "fake-indexeddb";
-import { createEqualExpenseRecord } from "../src/domain/expenses";
+import {
+  createEqualExpenseRecord,
+  createSelectedEqualExpenseRecord,
+} from "../src/domain/expenses";
 import { createGroupRepository } from "../src/storage/groups";
 
 const databaseName = "cashsplitter";
@@ -44,6 +47,11 @@ test("atomically appends a group-scoped expense and reloads the immutable event"
 
   const outsideMemberExpense = {
     ...expense.value,
+    allocations: expense.value.allocations.map((allocation, index) =>
+      index === 0
+        ? { ...allocation, memberId: "outside-group-member" }
+        : allocation,
+    ),
     postings: expense.value.postings.map((posting, index) =>
       index === 0 ? { ...posting, memberId: "outside-group-member" } : posting,
     ),
@@ -65,6 +73,83 @@ test("atomically appends a group-scoped expense and reloads the immutable event"
   await expect(reloadedRepository.listExpenses(groupId)).resolves.toEqual([
     expense.value,
   ]);
+});
+
+test("stores only selected member postings and rejects an unbalanced expense", async () => {
+  const databaseFactory = new IDBFactory();
+  const repository = createGroupRepository(databaseFactory);
+  let nextId = 0;
+  const factories = {
+    createId: () => `record-${nextId++}`,
+    now: () => "2026-03-22T12:00:00.000Z",
+  };
+  const groupId = await repository.createGroup(
+    {
+      name: "Selected dinner",
+      currency: "USD",
+      minorUnitDigits: 2,
+      memberNames: ["Alex", "Blair", "Casey"],
+    },
+    factories,
+  );
+  const group = (await repository.listGroups()).find(
+    (candidate) => candidate.id === groupId,
+  );
+  expect(group).toBeDefined();
+  if (!group) return;
+
+  const selectedIds = group.members.slice(0, 2).map(({ id }) => id);
+  const expense = createSelectedEqualExpenseRecord(
+    {
+      description: "Dinner",
+      amount: "10.01",
+      date: "2026-03-22",
+      payerId: selectedIds[0],
+      beneficiaryIds: selectedIds,
+    },
+    group,
+    { createId: () => "selected-expense", now: factories.now },
+  );
+  expect(expense.success).toBe(true);
+  if (!expense.success) return;
+
+  const unbalancedExpense = {
+    ...expense.value,
+    postings: expense.value.postings.map((posting) =>
+      posting.side === "debit"
+        ? { ...posting, amount: posting.amount + 1 }
+        : posting,
+    ),
+  };
+  await expect(repository.postExpense(unbalancedExpense)).rejects.toThrow(
+    "Expense allocations and postings must balance.",
+  );
+  const unselectedPostingExpense = {
+    ...expense.value,
+    postings: expense.value.postings.map((posting) =>
+      posting.side === "debit"
+        ? { ...posting, memberId: group.members[2].id }
+        : posting,
+    ),
+  };
+  await expect(
+    repository.postExpense(unselectedPostingExpense),
+  ).rejects.toThrow("Expense allocations and postings must balance.");
+  await expect(repository.listExpenses(groupId)).resolves.toEqual([]);
+  await repository.postExpense(expense.value);
+  const [stored] = await repository.listExpenses(groupId);
+  expect(stored.allocations.map(({ memberId }) => memberId)).toEqual(
+    selectedIds.toSorted(),
+  );
+  expect(
+    stored.postings
+      .filter(({ side }) => side === "debit")
+      .map(({ memberId }) => memberId),
+  ).toEqual(selectedIds.toSorted());
+  expect(stored.postings.map(({ memberId }) => memberId)).not.toContain(
+    group.members[2].id,
+  );
+  expect(stored).toEqual(expense.value);
 });
 
 test("rejects an expense whose group currency precision no longer matches storage", async () => {

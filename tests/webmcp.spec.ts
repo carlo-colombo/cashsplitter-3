@@ -47,12 +47,13 @@ test("registers scoped schemas and safety hints through the injected registrar",
   expect(settled).toBe(false);
   finishRegistration();
   expect(await registration).toBe(true);
-  expect(await readiness[0]).toHaveLength(7);
+  expect(await readiness[0]).toHaveLength(8);
   expect(registrations.map(({ tool }) => tool.name)).toEqual([
     "list_groups",
     "create_group",
     "add_member",
     "post_equal_expense",
+    "post_selected_equal_split",
     "navigate_home",
     "check_updates",
     "apply_update",
@@ -81,6 +82,9 @@ test("registers scoped schemas and safety hints through the injected registrar",
   expect(tools.get("post_equal_expense")?.annotations).toEqual({
     consequentialHint: true,
   });
+  expect(tools.get("post_selected_equal_split")?.annotations).toEqual({
+    consequentialHint: true,
+  });
   expect(tools.get("apply_update")?.annotations).toEqual({
     consequentialHint: true,
   });
@@ -97,6 +101,25 @@ test("registers scoped schemas and safety hints through the injected registrar",
       amount: { type: "string", pattern: "^[0-9]+([.][0-9]+)?$" },
     },
     required: ["groupId", "description", "amount", "date", "payerId"],
+    additionalProperties: false,
+  });
+  expect(tools.get("post_selected_equal_split")?.inputSchema).toMatchObject({
+    properties: {
+      beneficiaryIds: {
+        type: "array",
+        minItems: 1,
+        uniqueItems: true,
+        items: { type: "string", minLength: 1 },
+      },
+    },
+    required: [
+      "groupId",
+      "description",
+      "amount",
+      "date",
+      "payerId",
+      "beneficiaryIds",
+    ],
     additionalProperties: false,
   });
   expect(tools.get("list_groups")?.outputSchema).toMatchObject({
@@ -126,7 +149,7 @@ test("catches asynchronous registration failures without rejecting", async () =>
 
 test("validates inputs, enforces group IDs, and cancels writes without changing storage", async () => {
   const setup = makeDependencies();
-  setup.confirmAnswers.push(false, false, false, false);
+  setup.confirmAnswers.push(false, false, false, false, false);
   const registrar = collectTools();
   await registerWebMcpTools(registrar.registrar, setup.dependencies);
   const tools = registrar.tools;
@@ -210,6 +233,45 @@ test("validates inputs, enforces group IDs, and cancels writes without changing 
       { signal: new AbortController().signal },
     ),
   ).rejects.toThrow("Choose a saved group");
+  await expect(
+    tools.get("post_selected_equal_split")?.execute(
+      {
+        groupId: "group-1",
+        description: "Dinner",
+        amount: "10.00",
+        date: "2026-03-22",
+        payerId: "member-1",
+        beneficiaryIds: ["member-1"],
+      },
+      { signal: new AbortController().signal },
+    ),
+  ).resolves.toEqual({ status: "cancelled" });
+  await expect(
+    tools.get("post_selected_equal_split")?.execute(
+      {
+        groupId: "group-1",
+        description: "Dinner",
+        amount: "10.00",
+        date: "2026-03-22",
+        payerId: "member-1",
+        beneficiaryIds: ["outside-group-member"],
+      },
+      { signal: new AbortController().signal },
+    ),
+  ).rejects.toThrow("this group");
+  await expect(
+    tools.get("post_selected_equal_split")?.execute(
+      {
+        groupId: "group-1",
+        description: "Dinner",
+        amount: "10.00",
+        date: "2026-03-22",
+        payerId: "member-1",
+        beneficiaryIds: [],
+      },
+      { signal: new AbortController().signal },
+    ),
+  ).rejects.toThrow("one or more people");
   expect(setup.groups).toEqual(before);
   expect(setup.expenses).toEqual([]);
   expect(setup.writes).toEqual([]);
@@ -225,7 +287,7 @@ test("validates inputs, enforces group IDs, and cancels writes without changing 
 
 test("returns minimal group data and routes accepted operations through shared commands", async () => {
   const setup = makeDependencies();
-  setup.confirmAnswers.push(true, true, true, true);
+  setup.confirmAnswers.push(true, true, true, true, true);
   setup.updateActions.ready = true;
   const registrar = collectTools();
   await registerWebMcpTools(registrar.registrar, setup.dependencies);
@@ -262,6 +324,16 @@ test("returns minimal group data and routes accepted operations through shared c
       payerId: "member-1",
     }),
   ).resolves.toMatchObject({ status: "posted" });
+  await expect(
+    invoke("post_selected_equal_split", {
+      groupId: "group-1",
+      description: "Selected dinner",
+      amount: "10.00",
+      date: "2026-03-22",
+      payerId: "member-1",
+      beneficiaryIds: ["member-1"],
+    }),
+  ).resolves.toMatchObject({ status: "posted" });
   await expect(invoke("navigate_home")).resolves.toEqual({ success: true });
   await expect(invoke("check_updates")).resolves.toEqual({
     status: "up-to-date",
@@ -276,14 +348,16 @@ test("returns minimal group data and routes accepted operations through shared c
     "create:group-2",
     "add:group-1",
     "expense:group-1",
+    "expense:group-1",
   ]);
   expect(setup.homeNavigations).toBe(1);
   expect(setup.updateCalls).toEqual(["check", "apply"]);
-  expect(setup.confirmations).toHaveLength(4);
+  expect(setup.confirmations).toHaveLength(5);
   expect(setup.confirmations).toEqual([
     "Create “Work trip” in USD with Sam?",
     "Add “Taylor” to “Weekend” (EUR)?",
     expect.stringContaining("Post “Dinner” to “Weekend”"),
+    expect.stringContaining("Post “Selected dinner” to “Weekend”"),
     "Apply the ready update and reload CashSplitter?",
   ]);
 });
@@ -310,7 +384,7 @@ test("uses the IndexedDB repository for validated, group-scoped tools", async ()
   const created = await invoke("create_group", {
     name: "Scoped trip",
     currency: "EUR",
-    memberNames: ["Alex"],
+    memberNames: ["Alex", "Blair", "Casey"],
   });
   expect(created).toMatchObject({ status: "created", groupId: "record-0" });
   await expect(
@@ -318,7 +392,7 @@ test("uses the IndexedDB repository for validated, group-scoped tools", async ()
   ).rejects.toThrow("Choose a saved group");
   await expect(
     invoke("add_member", { groupId: "record-0", name: "Sam" }),
-  ).resolves.toMatchObject({ status: "added", memberCount: 2 });
+  ).resolves.toMatchObject({ status: "added", memberCount: 4 });
   const savedGroup = (await repository.listGroups())[0];
   await expect(
     invoke("post_equal_expense", {
@@ -329,12 +403,36 @@ test("uses the IndexedDB repository for validated, group-scoped tools", async ()
       payerId: savedGroup.members[0].id,
     }),
   ).resolves.toMatchObject({ status: "posted" });
-  await expect(repository.listExpenses(savedGroup.id)).resolves.toHaveLength(1);
+  const selectedIds = savedGroup.members.slice(0, 2).map(({ id }) => id);
+  await expect(
+    invoke("post_selected_equal_split", {
+      groupId: savedGroup.id,
+      description: "Selected lunch",
+      amount: "10.01",
+      date: "2026-03-22",
+      payerId: selectedIds[0],
+      beneficiaryIds: selectedIds,
+    }),
+  ).resolves.toMatchObject({ status: "posted" });
+  const postedExpenses = await repository.listExpenses(savedGroup.id);
+  expect(postedExpenses).toHaveLength(2);
+  expect(postedExpenses[1].allocations.map(({ memberId }) => memberId)).toEqual(
+    selectedIds.toSorted(),
+  );
+  expect(postedExpenses[1].allocations).not.toContainEqual({
+    memberId: savedGroup.members[2].id,
+    amount: expect.any(Number),
+  });
   await expect(repository.listGroups()).resolves.toMatchObject([
     {
       id: "record-0",
       name: "Scoped trip",
-      members: [{ name: "Alex" }, { name: "Sam" }],
+      members: [
+        { name: "Alex" },
+        { name: "Blair" },
+        { name: "Casey" },
+        { name: "Sam" },
+      ],
     },
   ]);
 });
@@ -396,6 +494,7 @@ test("smoke-tests tool registration when the browser supports WebMCP", async ({
         "create_group",
         "add_member",
         "post_equal_expense",
+        "post_selected_equal_split",
         "navigate_home",
         "check_updates",
         "apply_update",

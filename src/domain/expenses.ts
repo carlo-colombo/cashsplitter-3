@@ -24,7 +24,7 @@ export type ExpensePostedRecord = {
   minorUnitDigits: number;
   payer: { memberId: string; amount: number };
   allocations: ExpenseAllocation[];
-  allocationMethod: "equal";
+  allocationMethod: "equal" | "selected-equal";
   postings: ExpensePosting[];
 };
 
@@ -33,6 +33,10 @@ export type EqualExpenseInput = {
   amount: string;
   date: string;
   payerId: string;
+};
+
+export type SelectedEqualExpenseInput = EqualExpenseInput & {
+  beneficiaryIds: readonly string[];
 };
 
 export type ExpenseBalance = { memberId: string; balance: number };
@@ -122,6 +126,49 @@ export function createEqualExpenseRecord(
   group: GroupSummary,
   factories: { createId: () => string; now: () => string },
 ): Validation<ExpensePostedRecord> {
+  return createExpenseRecord(
+    input,
+    group,
+    factories,
+    group.members.map(({ id }) => id),
+    "equal",
+  );
+}
+
+export function createSelectedEqualExpenseRecord(
+  input: SelectedEqualExpenseInput,
+  group: GroupSummary,
+  factories: { createId: () => string; now: () => string },
+): Validation<ExpensePostedRecord> {
+  if (
+    input.beneficiaryIds.length === 0 ||
+    input.beneficiaryIds.some(
+      (memberId) => !group.members.some((member) => member.id === memberId),
+    )
+  ) {
+    return {
+      success: false,
+      errors: [
+        "Choose one or more people from this group to share the expense.",
+      ],
+    };
+  }
+  return createExpenseRecord(
+    input,
+    group,
+    factories,
+    input.beneficiaryIds,
+    "selected-equal",
+  );
+}
+
+function createExpenseRecord(
+  input: EqualExpenseInput,
+  group: GroupSummary,
+  factories: { createId: () => string; now: () => string },
+  beneficiaryIds: readonly string[],
+  allocationMethod: ExpensePostedRecord["allocationMethod"],
+): Validation<ExpensePostedRecord> {
   const errors: string[] = [];
   const description = input.description.trim();
   if (!description) errors.push("Enter an expense description.");
@@ -137,10 +184,7 @@ export function createEqualExpenseRecord(
     return { success: false, errors };
   }
 
-  const allocations = splitEqual(
-    total.value,
-    group.members.map((member) => member.id),
-  );
+  const allocations = splitEqual(total.value, beneficiaryIds);
   if (!allocations.success) return allocations;
 
   const record: ExpensePostedRecord = {
@@ -156,7 +200,7 @@ export function createEqualExpenseRecord(
     minorUnitDigits: group.minorUnitDigits,
     payer: { memberId: payer.id, amount: total.value },
     allocations: allocations.value,
-    allocationMethod: "equal",
+    allocationMethod,
     postings: [
       ...allocations.value
         .filter((allocation) => allocation.amount > 0)

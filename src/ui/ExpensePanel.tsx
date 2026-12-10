@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import { postEqualExpenseCommand } from "../application/expenses";
+import { postSelectedEqualSplitCommand } from "../application/expenses";
 import {
   type ExpensePostedRecord,
   formatMinorUnits,
@@ -22,6 +22,7 @@ export function ExpensePanel({
   onPosted: () => Promise<void>;
 }) {
   const [amount, setAmount] = useState("");
+  const [beneficiaryIds, setBeneficiaryIds] = useState<string[] | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -29,12 +30,11 @@ export function ExpensePanel({
   const parsedAmount = amount.trim()
     ? parseMinorUnits(amount, group.minorUnitDigits)
     : null;
+  const selectedBeneficiaryIds =
+    beneficiaryIds ?? group.members.map(({ id }) => id);
   const preview =
     parsedAmount?.success === true
-      ? splitEqual(
-          parsedAmount.value,
-          group.members.map(({ id }) => id),
-        )
+      ? splitEqual(parsedAmount.value, selectedBeneficiaryIds)
       : null;
   const balances = projectExpenseBalances(expenses, group.id, group.members);
 
@@ -48,7 +48,7 @@ export function ExpensePanel({
     const formData = new FormData(form);
     setSaving(true);
     try {
-      const result = await postEqualExpenseCommand(
+      const result = await postSelectedEqualSplitCommand(
         repository,
         group.id,
         {
@@ -56,6 +56,7 @@ export function ExpensePanel({
           amount: String(formData.get("amount") ?? ""),
           date: String(formData.get("date") ?? ""),
           payerId: String(formData.get("payerId") ?? ""),
+          beneficiaryIds: formData.getAll("beneficiaryIds").map(String),
         },
         newRecordFactories(),
       );
@@ -67,11 +68,22 @@ export function ExpensePanel({
       await onPosted();
       form.reset();
       setAmount("");
+      setBeneficiaryIds(null);
     } catch (error) {
       setSaveError(errorMessage(error, "Could not save this expense."));
     } finally {
       setSaving(false);
     }
+  }
+
+  function toggleBeneficiary(memberId: string, checked: boolean) {
+    setBeneficiaryIds((current) => {
+      const selected = current ?? group.members.map(({ id }) => id);
+      if (checked) {
+        return selected.includes(memberId) ? selected : [...selected, memberId];
+      }
+      return selected.filter((selectedId) => selectedId !== memberId);
+    });
   }
 
   const sortedExpenses = [...expenses].sort(
@@ -128,6 +140,23 @@ export function ExpensePanel({
               </option>
             ))}
           </select>
+          <fieldset class="beneficiary-options">
+            <legend>People sharing this expense</legend>
+            {group.members.map((member) => (
+              <label key={member.id}>
+                <input
+                  type="checkbox"
+                  name="beneficiaryIds"
+                  value={member.id}
+                  checked={selectedBeneficiaryIds.includes(member.id)}
+                  onChange={(event) =>
+                    toggleBeneficiary(member.id, event.currentTarget.checked)
+                  }
+                />
+                {member.name}
+              </label>
+            ))}
+          </fieldset>
           <section
             class="share-preview"
             aria-labelledby="share-preview-title"
@@ -151,7 +180,9 @@ export function ExpensePanel({
               <p>
                 {parsedAmount && !parsedAmount.success
                   ? parsedAmount.errors[0]
-                  : "Enter an amount to preview each person's share."}
+                  : selectedBeneficiaryIds.length === 0
+                    ? "Select at least one person to preview shares."
+                    : "Enter an amount to preview each person's share."}
               </p>
             )}
           </section>
