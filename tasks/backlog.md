@@ -1,6 +1,6 @@
 # CashSplitter 3 — Implementation backlog
 
-**Status:** CS3-00 and CS3-01 are `DEMO_READY`; CS3-14 is next. Implementation continues sequentially without waiting for per-slice demo acceptance. Task status and detailed scope live in each linked task file.
+**Status:** CS3-00 and CS3-01 are `DEMO_READY`; CS3-14 and CS3-15 are next before CS3-02. Implementation continues sequentially without waiting for per-slice demo acceptance. Task status and detailed scope live in each linked task file.
 
 ## Workflow
 
@@ -29,6 +29,7 @@
 
 - [CS3-01 — Create a group and add its people](CS3-01.md)
 - [CS3-14 — Pin Node 26 LTS and remove Actions runtime warnings](CS3-14.md)
+- [CS3-15 — Check for and apply application updates](CS3-15.md)
 - [CS3-02 — Record an equal-split expense and see balances](CS3-02.md)
 - [CS3-03 — Split equally among selected people](CS3-03.md)
 - [CS3-04 — Split by ratio](CS3-04.md)
