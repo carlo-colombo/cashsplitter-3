@@ -2,7 +2,7 @@
 
 A planned mobile-first, offline-first PWA for recording and sharing a trusted group's expenses. Each group has an immutable double-entry ledger; exported group bundles can be previewed and merged on another device.
 
-**Current status: CS3-00 and CS3-01 are `DEMO_READY`; CS3-14 is `IN_PROGRESS`, with CS3-15 and CS3-16 `READY` after CS3-14 and before CS3-02.** Implementation of the full backlog is authorized and continues sequentially without waiting for per-slice demo acceptance. Keep completed tasks `DEMO_READY` until their demos are accepted.
+**Current status: 19 tasks total — 0 `DONE`, 0 `IN_PROGRESS`, 4 `DEMO_READY` (CS3-00, CS3-01, CS3-14, CS3-15), 15 `READY`, and 0 `BLOCKED`.** CS3-17 (pnpm migration) and CS3-18 (deprecation warnings) are scheduled after CS3-15 and before CS3-16/CS3-02. Implementation continues without waiting for demo feedback; keep completed tasks `DEMO_READY` until their demos are accepted.
 
 **Live demo:** [Open CashSplitter](https://carlo-colombo.github.io/cashsplitter-3/)
 

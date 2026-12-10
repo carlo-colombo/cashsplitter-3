@@ -1,6 +1,6 @@
 # CashSplitter 3 — Implementation backlog
 
-**Status:** CS3-00 and CS3-01 are `DEMO_READY`; CS3-14 is `IN_PROGRESS`, with CS3-15 and CS3-16 `READY` after CS3-14 and before CS3-02. Implementation continues sequentially without waiting for per-slice demo acceptance. Task status and detailed scope live in each linked task file.
+**Status:** 19 tasks total: 0 `DONE`, 0 `IN_PROGRESS`, 4 `DEMO_READY` (CS3-00, CS3-01, CS3-14, CS3-15), 15 `READY`, and 0 `BLOCKED`. CS3-17 and CS3-18 follow CS3-15 before CS3-16 and CS3-02. Implementation continues without waiting for demo feedback. Task status and detailed scope live in each linked task file.
 
 ## Workflow
 
@@ -30,6 +30,8 @@
 - [CS3-01 — Create a group and add its people](CS3-01.md)
 - [CS3-14 — Pin Node 26 LTS and remove Actions runtime warnings](CS3-14.md)
 - [CS3-15 — Check for and apply application updates](CS3-15.md)
+- [CS3-17 — Migrate from npm to pnpm](CS3-17.md)
+- [CS3-18 — Remove punycode and glob deprecation warnings](CS3-18.md)
 - [CS3-16 — Default new groups to EUR](CS3-16.md)
 - [CS3-02 — Record an equal-split expense and see balances](CS3-02.md)
 - [CS3-03 — Split equally among selected people](CS3-03.md)

@@ -3,6 +3,7 @@ import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
   testDir: "./tests",
   fullyParallel: true,
+  workers: 1, // The update test mutates the served worker bundle as a fixture.
   reporter: "list",
   use: {
     baseURL: "http://127.0.0.1:4173/cashsplitter-3/",

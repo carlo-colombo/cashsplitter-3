@@ -6,6 +6,7 @@ import {
   validateMemberName,
 } from "../domain/groups";
 import type { GroupRepository } from "../storage/groups";
+import { UpdatePanel } from "./UpdatePanel";
 
 export function App({ repository }: { repository: GroupRepository }) {
   const [groups, setGroups] = useState<GroupSummary[]>([]);
@@ -233,6 +234,7 @@ export function App({ repository }: { repository: GroupRepository }) {
         </section>
       </main>
       <footer class="site-footer">
+        <UpdatePanel />
         <p>No account or cloud sync.</p>
       </footer>
     </div>
