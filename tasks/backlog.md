@@ -1,13 +1,13 @@
 # CashSplitter 3 — Implementation backlog
 
-**Status:** CS3-00 implementation is complete and awaiting demo acceptance. No later slice has started. Task status and detailed scope live in each linked task file.
+**Status:** CS3-00 is `DEMO_READY`; implementation continues through the backlog sequentially without waiting for per-slice demo acceptance. Task status and detailed scope live in each linked task file.
 
 ## Workflow
 
 - Deliver one slice at a time. Each task must deliver visible value through the UI, domain logic, and persistence or platform integration where needed—not a horizontal layer-only task.
 - Keep a task small enough to implement, test, and demo in one short iteration. Split it before implementation if it grows too large.
 - Every slice gets readable unit tests for its domain rules, integration tests for its composition/storage boundary, and a browser E2E scenario as appropriate. Do not monkey-patch dependencies; inject them at real boundaries.
-- Run and demonstrate the scenario after checks pass. Use `DEMO_READY` while awaiting owner review; set `DONE` after the demo is accepted.
+- Run and demonstrate the scenario after checks pass. The owner directed implementation to continue without waiting for per-slice demo acceptance: use `DEMO_READY` for completed slices, then proceed sequentially; set `DONE` only after the owner accepts that demo.
 - Keep one task `IN_PROGRESS` at a time. Update status and commit/PR reference in that task's file. Git history is the progress log.
 - `DONE` requires passing tests and an accepted demo.
 

@@ -2,7 +2,7 @@
 
 ## Project status
 
-The owner authorized implementation of the backlog. Work in dependency order, one vertical slice at a time, and follow the status/demo-acceptance workflow in `tasks/backlog.md`. Do not start a later slice while the current slice awaits demo acceptance. Keep planning changes in `docs/` and keep this file current when project rules change.
+The owner authorized implementation of the full backlog and directed that work continue without waiting for per-slice demo acceptance. Work in dependency order, one vertical slice at a time. Mark completed slices `DEMO_READY` until their demos are accepted; keep only one slice `IN_PROGRESS`. Keep planning changes in `docs/` and keep this file current when project rules change.
 
 ## Product constraints
 
