@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { exportGroupBundleCommand } from "../application/group-export";
 import {
   confirmGroupImportCommand,
-  type GroupImportPreview,
-  previewGroupImportCommand,
+  confirmGroupMergeCommand,
+  type GroupBundlePreview,
+  type GroupMergeRecordSummary,
+  previewGroupBundleCommand,
 } from "../application/group-import";
 import { addMemberCommand, createGroupCommand } from "../application/groups";
 import {
@@ -36,7 +38,7 @@ export function App({
   const [memberErrors, setMemberErrors] = useState<string[]>([]);
   const [importPreview, setImportPreview] = useState<{
     source: string;
-    value: GroupImportPreview;
+    value: GroupBundlePreview;
   } | null>(null);
   const [importError, setImportError] = useState("");
   const [importSaving, setImportSaving] = useState(false);
@@ -214,7 +216,7 @@ export function App({
     setImportError("");
     try {
       const source = await file.text();
-      const result = await previewGroupImportCommand(repository, source);
+      const result = await previewGroupBundleCommand(repository, source);
       if (!result.success) {
         setImportError(result.errors.join(" "));
         return;
@@ -232,16 +234,20 @@ export function App({
     setImportSaving(true);
     setImportError("");
     try {
-      const result = await confirmGroupImportCommand(
-        repository,
-        importPreview.source,
-      );
+      const result =
+        importPreview.value.kind === "merge"
+          ? await confirmGroupMergeCommand(repository, importPreview.source)
+          : await confirmGroupImportCommand(repository, importPreview.source);
       if (!result.success) {
         setImportPreview(null);
         setImportError(result.errors.join(" "));
         return;
       }
       setGroups(await repository.listGroups());
+      if (importPreview.value.kind === "merge") {
+        setLedgerRecords(await repository.listLedgerRecords(result.value.groupId));
+        setLedgerGroupId(result.value.groupId);
+      }
       setSelectedGroupId(result.value.groupId);
       setImportPreview(null);
     } catch (error) {
@@ -455,10 +461,10 @@ export function App({
             </>
           )}
           <section class="group-form" aria-labelledby="group-import-title">
-            <h3 id="group-import-title">Import a group</h3>
+            <h3 id="group-import-title">Import or merge a group</h3>
             <p class="form-help">
               Choose a CashSplitter bundle. It is untrusted; review the preview
-              before importing.
+              before importing or merging.
             </p>
             <label for="group-import-file">Group bundle file</label>
             <input
@@ -477,37 +483,87 @@ export function App({
                 class="share-preview"
                 aria-labelledby="group-import-preview-title"
               >
-                <h4 id="group-import-preview-title">Import preview</h4>
+                <h4 id="group-import-preview-title">
+                  {importPreview.value.kind === "merge"
+                    ? "Merge preview"
+                    : "Import preview"}
+                </h4>
                 <p>
-                  {importPreview.value.groupName} ·{" "}
-                  {importPreview.value.currency}
+                  {importPreview.value.value.groupName} ·{" "}
+                  {importPreview.value.value.currency}
                 </p>
-                <p>
-                  {importPreview.value.people.length} people ·{" "}
-                  {importPreview.value.records.length} records
-                </p>
-                <strong>People</strong>
-                <ul>
-                  {importPreview.value.people.map((person) => (
-                    <li key={person.id}>{person.name}</li>
-                  ))}
-                </ul>
-                <strong>Records</strong>
-                <ul>
-                  {importPreview.value.records.map((record) => (
-                    <li key={record.id}>{record.summary}</li>
-                  ))}
-                </ul>
+                {importPreview.value.kind === "import" ? (
+                  <>
+                    <p>
+                      {importPreview.value.value.people.length} people ·{" "}
+                      {importPreview.value.value.records.length} records
+                    </p>
+                    <strong>People</strong>
+                    <ul>
+                      {importPreview.value.value.people.map((person) => (
+                        <li key={person.id}>{person.name}</li>
+                      ))}
+                    </ul>
+                    <strong>Records</strong>
+                    <ul>
+                      {importPreview.value.value.records.map((record) => (
+                        <li key={record.id}>{record.summary}</li>
+                      ))}
+                    </ul>
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      {importPreview.value.value.additions.length} to add ·{" "}
+                      {importPreview.value.value.duplicates.length} identical
+                      duplicates · {importPreview.value.value.conflicts.length}{" "}
+                      {importPreview.value.value.conflicts.length === 1
+                        ? "conflict"
+                        : "conflicts"}
+                    </p>
+                    <MergePreviewRecords
+                      title="Records to add"
+                      records={importPreview.value.value.additions}
+                    />
+                    <MergePreviewRecords
+                      title="Identical records to skip"
+                      records={importPreview.value.value.duplicates}
+                    />
+                    {importPreview.value.value.conflicts.length > 0 && (
+                      <>
+                        <strong>Conflicts — merge blocked</strong>
+                        <ul>
+                          {importPreview.value.value.conflicts.map(
+                            (conflict) => (
+                              <li key={`${conflict.id}:${conflict.reason}`}>
+                                {conflict.id} · {conflict.type} ·{" "}
+                                {conflict.reason}
+                              </li>
+                            ),
+                          )}
+                        </ul>
+                      </>
+                    )}
+                  </>
+                )}
                 <p class="form-help">
-                  Confirm only if you trust this group file. Importing writes
-                  these records to this device.
+                  Confirm only if you trust this group file. No records are
+                  written until you confirm.
                 </p>
                 <button
                   type="button"
-                  disabled={importSaving}
+                  disabled={
+                    importSaving ||
+                    (importPreview.value.kind === "merge" &&
+                      importPreview.value.value.conflicts.length > 0)
+                  }
                   onClick={() => void handleConfirmGroupImport()}
                 >
-                  {importSaving ? "Importing…" : "Confirm import"}
+                  {importSaving
+                    ? "Saving…"
+                    : importPreview.value.kind === "merge"
+                      ? "Confirm merge"
+                      : "Confirm import"}
                 </button>
                 <button
                   class="secondary-button"
@@ -515,7 +571,9 @@ export function App({
                   disabled={importSaving}
                   onClick={handleCancelGroupImport}
                 >
-                  Cancel import
+                  {importPreview.value.kind === "merge"
+                    ? "Cancel merge"
+                    : "Cancel import"}
                 </button>
               </section>
             )}
@@ -532,6 +590,25 @@ export function App({
         <p>No account or cloud sync.</p>
       </footer>
     </div>
+  );
+}
+
+function MergePreviewRecords({
+  title,
+  records,
+}: {
+  title: string;
+  records: GroupMergeRecordSummary[];
+}) {
+  return (
+    <>
+      <strong>{title}</strong>
+      <ul>
+        {records.map((record) => (
+          <li key={record.id}>{record.summary}</li>
+        ))}
+      </ul>
+    </>
   );
 }
 

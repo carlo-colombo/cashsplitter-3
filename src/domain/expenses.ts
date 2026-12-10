@@ -388,6 +388,21 @@ export function createSettlementRecord(
       ],
     };
   }
+  const creditorBalance = balances.value.find(
+    ({ memberId }) => memberId === creditor.id,
+  )?.balance;
+  if (creditorBalance === undefined || creditorBalance <= 0) {
+    return {
+      success: false,
+      errors: ["The selected creditor has no outstanding balance."],
+    };
+  }
+  if (amount.value > creditorBalance) {
+    return {
+      success: false,
+      errors: ["The settlement cannot exceed the creditor's outstanding balance."],
+    };
+  }
 
   return {
     success: true,

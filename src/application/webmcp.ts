@@ -27,7 +27,9 @@ import {
 import { exportGroupBundleCommand } from "./group-export";
 import {
   confirmGroupImportCommand,
+  confirmGroupMergeCommand,
   previewGroupImportCommand,
+  previewGroupMergeCommand,
 } from "./group-import";
 import { addMemberCommand, createGroupCommand } from "./groups";
 import { postSettlementCommand } from "./settlements";
@@ -96,6 +98,56 @@ const addMemberOutput = {
   },
   required: ["status"],
   additionalProperties: false,
+};
+const groupMergePreviewOutput = {
+  type: "object",
+  properties: {
+    groupId: { type: "string" },
+    groupName: { type: "string" },
+    currency: { type: "string" },
+    additions: { type: "array", items: { $ref: "#/$defs/record" } },
+    duplicates: { type: "array", items: { $ref: "#/$defs/record" } },
+    conflicts: { type: "array", items: { $ref: "#/$defs/conflict" } },
+  },
+  required: [
+    "groupId",
+    "groupName",
+    "currency",
+    "additions",
+    "duplicates",
+    "conflicts",
+  ],
+  additionalProperties: false,
+  $defs: {
+    record: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        type: { type: "string" },
+        summary: { type: "string" },
+      },
+      required: ["id", "type", "summary"],
+      additionalProperties: false,
+    },
+    conflict: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        type: { type: "string" },
+        reason: {
+          type: "string",
+          enum: [
+            "record-content",
+            "group-identity",
+            "member-identity",
+            "duplicate-incoming-id",
+          ],
+        },
+      },
+      required: ["id", "type", "reason"],
+      additionalProperties: false,
+    },
+  },
 };
 const groupImportPreviewOutput = {
   type: "object",
@@ -547,6 +599,79 @@ function createWebMcpTools(dependencies: WebMcpDependencies): Tool[] {
       );
       if (!result.success) throw new Error(result.errors.join(" "));
       return { status: "imported", groupId: result.value.groupId };
+    },
+  });
+
+  register({
+    name: "preview_group_merge",
+    title: "Preview a group merge",
+    description:
+      "Validate a same-group bundle and classify missing, identical, and conflicting records without changing saved data.",
+    inputSchema: {
+      type: "object",
+      properties: { bundle: { type: "string", minLength: 1 } },
+      required: ["bundle"],
+      additionalProperties: false,
+    },
+    outputSchema: groupMergePreviewOutput,
+    annotations: { readOnlyHint: true, untrustedContentHint: true },
+    execute: async (input) => {
+      const result = await previewGroupMergeCommand(
+        dependencies.repository,
+        parseGroupBundleInput(input),
+      );
+      if (!result.success) throw new Error(result.errors.join(" "));
+      return result.value;
+    },
+  });
+
+  register({
+    name: "confirm_group_merge",
+    title: "Confirm a group merge",
+    description:
+      "Append only validated missing records after showing additions, duplicates, and conflicts for explicit confirmation.",
+    inputSchema: {
+      type: "object",
+      properties: { bundle: { type: "string", minLength: 1 } },
+      required: ["bundle"],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["merged", "cancelled"] },
+        groupId: { type: "string" },
+      },
+      required: ["status"],
+      additionalProperties: false,
+    },
+    annotations: { consequentialHint: true, untrustedContentHint: true },
+    execute: async (input) => {
+      const source = parseGroupBundleInput(input);
+      const preview = await previewGroupMergeCommand(
+        dependencies.repository,
+        source,
+      );
+      if (!preview.success) throw new Error(preview.errors.join(" "));
+      if (preview.value.conflicts.length > 0) {
+        throw new Error(
+          `The merge is blocked by ${preview.value.conflicts.length} record conflict${preview.value.conflicts.length === 1 ? "" : "s"}.`,
+        );
+      }
+      const { groupName, currency, additions, duplicates } = preview.value;
+      if (
+        !dependencies.confirm(
+          `Merge into “${groupName}” (${currency}): add ${additions.length} record${additions.length === 1 ? "" : "s"} and skip ${duplicates.length} identical duplicate${duplicates.length === 1 ? "" : "s"}?`,
+        )
+      ) {
+        return { status: "cancelled" };
+      }
+      const result = await confirmGroupMergeCommand(
+        dependencies.repository,
+        source,
+      );
+      if (!result.success) throw new Error(result.errors.join(" "));
+      return { status: "merged", groupId: result.value.groupId };
     },
   });
 

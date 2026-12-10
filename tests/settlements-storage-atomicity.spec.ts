@@ -3,6 +3,7 @@ import { IDBFactory } from "fake-indexeddb";
 import {
   createEqualExpenseRecord,
   createSettlementRecord,
+  type SettlementPostedRecord,
 } from "../src/domain/expenses";
 import { createGroupRepository } from "../src/storage/groups";
 
@@ -102,4 +103,67 @@ test("atomically appends a balanced settlement and preserves the expense record"
   await expect(reloadedRepository.listLedgerRecords(groupId)).resolves.toEqual(
     history,
   );
+});
+
+test("rejects settlement amounts above the creditor's outstanding balance", async () => {
+  const repository = createGroupRepository(new IDBFactory());
+  let id = 0;
+  const factories = {
+    createId: () => `record-${id++}`,
+    now: () => "2026-03-22T12:00:00.000Z",
+  };
+  const groupId = await repository.createGroup(
+    {
+      name: "Weekend",
+      currency: "EUR",
+      minorUnitDigits: 2,
+      memberNames: ["Alex", "Blair", "Casey"],
+    },
+    factories,
+  );
+  const group = (await repository.listGroups())[0];
+  const alex = group.members.find(({ name }) => name === "Alex");
+  const blair = group.members.find(({ name }) => name === "Blair");
+  const casey = group.members.find(({ name }) => name === "Casey");
+  if (!alex || !blair || !casey) throw new Error("Group members are missing.");
+
+  for (const [description, payerId] of [
+    ["Taxi", casey.id],
+    ["Snacks", alex.id],
+  ]) {
+    const expense = createEqualExpenseRecord(
+      {
+        description,
+        amount: "10.00",
+        date: "2026-03-22",
+        payerId,
+      },
+      group,
+      factories,
+    );
+    expect(expense.success).toBe(true);
+    if (!expense.success) return;
+    await repository.postExpense(expense.value);
+  }
+
+  const overpaidCreditor: SettlementPostedRecord = {
+    id: "overpaid-creditor-settlement",
+    groupId,
+    type: "settlement-posted",
+    schemaVersion: 1,
+    recordedAt: factories.now(),
+    debtorId: blair.id,
+    creditorId: casey.id,
+    amount: 400,
+    currency: group.currency,
+    minorUnitDigits: group.minorUnitDigits,
+    postings: [
+      { memberId: casey.id, side: "debit", amount: 400 },
+      { memberId: blair.id, side: "credit", amount: 400 },
+    ],
+  };
+  await expect(repository.postSettlement(overpaidCreditor)).rejects.toThrow(
+    "The settlement cannot exceed the creditor's outstanding balance.",
+  );
+  await expect(repository.listLedgerRecords(groupId)).resolves.toHaveLength(2);
 });

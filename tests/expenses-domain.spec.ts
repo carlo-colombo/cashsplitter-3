@@ -486,6 +486,51 @@ test("posts partial and full settlements without changing expense events", () =>
   });
   expect(
     createSettlementRecord(
+      { debtorId: "member-a", creditorId: "member-c", amount: "1.00" },
+      group,
+      [expense.value],
+      { createId: () => "unused", now: () => "unused" },
+    ),
+  ).toMatchObject({
+    success: false,
+    errors: [expect.stringContaining("creditor has no outstanding balance")],
+  });
+
+  const expensePaidByCasey = createEqualExpenseRecord(
+    {
+      description: "Taxi",
+      amount: "10.00",
+      date: "2026-03-22",
+      payerId: "member-c",
+    },
+    group,
+    { createId: () => "expense-casey", now: () => "2026-03-22T13:00:00.000Z" },
+  );
+  const expensePaidByAlex = createEqualExpenseRecord(
+    {
+      description: "Snacks",
+      amount: "10.00",
+      date: "2026-03-22",
+      payerId: "member-a",
+    },
+    group,
+    { createId: () => "expense-alex", now: () => "2026-03-22T14:00:00.000Z" },
+  );
+  expect(expensePaidByCasey.success && expensePaidByAlex.success).toBe(true);
+  if (!expensePaidByCasey.success || !expensePaidByAlex.success) return;
+  expect(
+    createSettlementRecord(
+      { debtorId: "member-b", creditorId: "member-c", amount: "4.00" },
+      group,
+      [expensePaidByCasey.value, expensePaidByAlex.value],
+      { createId: () => "unused", now: () => "unused" },
+    ),
+  ).toMatchObject({
+    success: false,
+    errors: [expect.stringContaining("cannot exceed the creditor's outstanding balance")],
+  });
+  expect(
+    createSettlementRecord(
       { debtorId: "member-a", creditorId: "member-b", amount: "0.001" },
       group,
       [expense.value],

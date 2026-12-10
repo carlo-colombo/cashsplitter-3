@@ -9,6 +9,7 @@ import {
   type ExpensePostedRecord,
   type SettlementPostedRecord,
 } from "../src/domain/expenses";
+import { planGroupMerge } from "../src/domain/group-merge";
 import type {
   GroupDetails,
   GroupRecord,
@@ -59,7 +60,7 @@ test("registers scoped schemas and safety hints through the injected registrar",
   expect(settled).toBe(false);
   finishRegistration();
   expect(await registration).toBe(true);
-  expect(await readiness[0]).toHaveLength(13);
+  expect(await readiness[0]).toHaveLength(15);
   expect(registrations.map(({ tool }) => tool.name)).toEqual([
     "list_groups",
     "create_group",
@@ -70,6 +71,8 @@ test("registers scoped schemas and safety hints through the injected registrar",
     "record_settlement",
     "preview_group_import",
     "confirm_group_import",
+    "preview_group_merge",
+    "confirm_group_merge",
     "export_group_bundle",
     "navigate_home",
     "check_updates",
@@ -115,6 +118,37 @@ test("registers scoped schemas and safety hints through the injected registrar",
   expect(tools.get("confirm_group_import")?.annotations).toEqual({
     consequentialHint: true,
     untrustedContentHint: true,
+  });
+  expect(tools.get("preview_group_merge")?.annotations).toEqual({
+    readOnlyHint: true,
+    untrustedContentHint: true,
+  });
+  expect(tools.get("confirm_group_merge")?.annotations).toEqual({
+    consequentialHint: true,
+    untrustedContentHint: true,
+  });
+  expect(tools.get("preview_group_merge")?.inputSchema).toMatchObject({
+    required: ["bundle"],
+    additionalProperties: false,
+  });
+  expect(tools.get("confirm_group_merge")?.inputSchema).toMatchObject({
+    required: ["bundle"],
+    additionalProperties: false,
+  });
+  expect(tools.get("preview_group_merge")?.outputSchema).toMatchObject({
+    required: [
+      "groupId",
+      "groupName",
+      "currency",
+      "additions",
+      "duplicates",
+      "conflicts",
+    ],
+    additionalProperties: false,
+    $defs: {
+      record: { additionalProperties: false },
+      conflict: { additionalProperties: false },
+    },
   });
   expect(tools.get("preview_group_import")?.inputSchema).toMatchObject({
     required: ["bundle"],
@@ -527,6 +561,66 @@ test("previews imports without writes and requires confirmation before importing
   ]);
 });
 
+test("previews same-group merges, requires confirmation, and blocks conflicts", async () => {
+  const setup = makeDependencies();
+  setup.confirmAnswers.push(false, true);
+  const registrar = collectTools();
+  await registerWebMcpTools(registrar.registrar, setup.dependencies);
+  const invoke = async (name: string, bundle: string) =>
+    registrar.tools.get(name)?.execute(
+      { bundle },
+      {
+        signal: new AbortController().signal,
+      },
+    );
+  const source = mergeBundleSource();
+  const initialGroups = structuredClone(setup.groups);
+
+  await expect(
+    invoke("preview_group_merge", importBundleSource()),
+  ).rejects.toThrow("Choose a bundle for a group saved on this device.");
+  await expect(invoke("preview_group_merge", source)).resolves.toMatchObject({
+    groupId: "group-1",
+    additions: [{ id: "merge-expense" }],
+    duplicates: [
+      { id: "group-created-1", type: "group-created" },
+      { id: "member-added-1", type: "member-added" },
+    ],
+    conflicts: [],
+  });
+  expect(setup.groups).toEqual(initialGroups);
+  expect(setup.writes).toEqual([]);
+
+  await expect(invoke("confirm_group_merge", source)).resolves.toEqual({
+    status: "cancelled",
+  });
+  expect(setup.groups).toEqual(initialGroups);
+  expect(setup.writes).toEqual([]);
+  await expect(invoke("confirm_group_merge", source)).resolves.toEqual({
+    status: "merged",
+    groupId: "group-1",
+  });
+  expect(setup.writes).toEqual(["merge:group-1"]);
+  expect(setup.confirmations).toEqual([
+    "Merge into “Weekend” (EUR): add 1 record and skip 2 identical duplicates?",
+    "Merge into “Weekend” (EUR): add 1 record and skip 2 identical duplicates?",
+  ]);
+
+  const conflictSource = mergeBundleSource(true, "merge-expense-conflict");
+  const confirmationCount = setup.confirmations.length;
+  await expect(
+    invoke("preview_group_merge", conflictSource),
+  ).resolves.toMatchObject({
+    additions: [{ id: "merge-expense-conflict" }],
+    conflicts: [{ id: "member-added-1", reason: "record-content" }],
+  });
+  await expect(invoke("confirm_group_merge", conflictSource)).rejects.toThrow(
+    "The merge is blocked by 1 record conflict.",
+  );
+  expect(setup.confirmations).toHaveLength(confirmationCount);
+  expect(setup.writes).toEqual(["merge:group-1"]);
+});
+
 test("confirms group-scoped bundle exposure and returns only the selected group's data", async () => {
   const setup = makeDependencies();
   setup.confirmAnswers.push(false, true);
@@ -861,6 +955,8 @@ test("smoke-tests tool registration when the browser supports WebMCP", async ({
         "record_settlement",
         "preview_group_import",
         "confirm_group_import",
+        "preview_group_merge",
+        "confirm_group_merge",
         "export_group_bundle",
         "navigate_home",
         "check_updates",
@@ -898,6 +994,61 @@ function importBundleSource(): string {
     },
   ];
   const bundle = createGroupBundle(group, records, "2026-03-22T12:00:00.000Z");
+  if (!bundle.success) throw new Error(bundle.errors.join(" "));
+  return serializeGroupBundle(bundle.value);
+}
+
+function mergeBundleSource(
+  conflict = false,
+  expenseId = "merge-expense",
+): string {
+  const group: GroupSummary = {
+    id: "group-1",
+    name: "Weekend",
+    currency: "EUR",
+    minorUnitDigits: 2,
+    members: [{ id: "member-1", name: "Alex" }],
+  };
+  const groupRecord: GroupRecord = {
+    id: "group-created-1",
+    groupId: group.id,
+    type: "group-created",
+    schemaVersion: 1,
+    recordedAt: "2026-03-22T00:00:00.000Z",
+    name: group.name,
+    currency: group.currency,
+    minorUnitDigits: group.minorUnitDigits,
+  };
+  const memberRecord: GroupRecord = {
+    id: "member-added-1",
+    groupId: group.id,
+    type: "member-added",
+    schemaVersion: 1,
+    recordedAt: "2026-03-22T00:00:00.000Z",
+    member: {
+      id: "member-1",
+      name: conflict ? "Changed name" : "Alex",
+    },
+  };
+  const expense = createEqualExpenseRecord(
+    {
+      description: "Dinner",
+      amount: "10.00",
+      date: "2026-03-22",
+      payerId: "member-1",
+    },
+    group,
+    {
+      createId: () => expenseId,
+      now: () => "2026-03-22T00:00:00.000Z",
+    },
+  );
+  if (!expense.success) throw new Error(expense.errors.join(" "));
+  const bundle = createGroupBundle(
+    group,
+    [groupRecord, memberRecord, expense.value],
+    "2026-03-23T00:00:00.000Z",
+  );
   if (!bundle.success) throw new Error(bundle.errors.join(" "));
   return serializeGroupBundle(bundle.value);
 }
@@ -1020,6 +1171,34 @@ function makeDependencies() {
         ),
       );
       writes.push(`import:${group.groupId}`);
+    },
+    mergeGroupRecords: async (groupId, records) => {
+      const existing = [...groupRecords, ...expenses, ...settlements];
+      const plan = planGroupMerge(groupId, records, existing);
+      if (plan.conflicts.length > 0) {
+        throw new Error(
+          `The merge is blocked by ${plan.conflicts.length} record conflict${plan.conflicts.length === 1 ? "" : "s"}.`,
+        );
+      }
+      groupRecords.push(
+        ...plan.additions.filter(
+          (record): record is GroupRecord =>
+            record.type === "group-created" || record.type === "member-added",
+        ),
+      );
+      expenses.push(
+        ...plan.additions.filter(
+          (record): record is ExpensePostedRecord =>
+            record.type === "expense-posted",
+        ),
+      );
+      settlements.push(
+        ...plan.additions.filter(
+          (record): record is SettlementPostedRecord =>
+            record.type === "settlement-posted",
+        ),
+      );
+      writes.push(`merge:${groupId}`);
     },
     postExpense: async (record) => {
       expenses.push(structuredClone(record));

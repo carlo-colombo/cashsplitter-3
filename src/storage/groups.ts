@@ -5,6 +5,7 @@ import {
   type SettlementPostedRecord,
   splitByRatio,
 } from "../domain/expenses";
+import { planGroupMerge } from "../domain/group-merge";
 import {
   createGroupRecords,
   createMemberRecords,
@@ -33,6 +34,10 @@ export type GroupRepository = {
     records: readonly StoredRecord[],
   ) => Promise<void>;
   importGroupRecords: (records: readonly StoredRecord[]) => Promise<void>;
+  mergeGroupRecords: (
+    groupId: string,
+    records: readonly StoredRecord[],
+  ) => Promise<void>;
   postExpense: (record: ExpensePostedRecord) => Promise<void>;
   postSettlement: (record: SettlementPostedRecord) => Promise<void>;
   createGroup: (
@@ -249,6 +254,66 @@ export function createGroupRepository(
     records: readonly StoredRecord[],
   ): Promise<void> {
     assertGroupImportAvailable(await readRecords(), groupId, records);
+  }
+
+  async function mergeGroupRecords(
+    groupId: string,
+    records: readonly StoredRecord[],
+  ): Promise<void> {
+    const database = await openDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(recordStoreName, "readwrite");
+      const store = transaction.objectStore(recordStoreName);
+      const existingRecords = store.getAll();
+      let abortReason: Error | undefined;
+
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () =>
+        reject(
+          abortReason ??
+            transaction.error ??
+            new Error("Could not merge this group."),
+        );
+      transaction.onerror = () =>
+        reject(
+          abortReason ??
+            transaction.error ??
+            new Error("Could not merge this group."),
+        );
+
+      existingRecords.onsuccess = () => {
+        try {
+          const savedRecords = existingRecords.result as StoredRecord[];
+          if (
+            !savedRecords.some(
+              (record) =>
+                record.type === "group-created" && record.groupId === groupId,
+            )
+          ) {
+            throw new Error("Choose a group saved on this device to merge.");
+          }
+          const plan = planGroupMerge(groupId, records, savedRecords);
+          if (plan.conflicts.length > 0) {
+            throw new Error(
+              `The merge is blocked by ${plan.conflicts.length} record conflict${plan.conflicts.length === 1 ? "" : "s"}.`,
+            );
+          }
+          for (const record of plan.additions) store.add(record);
+        } catch (error) {
+          abortReason =
+            error instanceof Error
+              ? error
+              : new Error("Could not merge this group.");
+          transaction.abort();
+        }
+      };
+      existingRecords.onerror = () => {
+        abortReason =
+          existingRecords.error ??
+          new Error("Could not validate this group merge.");
+        transaction.abort();
+      };
+    });
   }
 
   async function importGroupRecords(
@@ -480,6 +545,23 @@ export function createGroupRepository(
           transaction.abort();
           return;
         }
+        const creditorBalance = balances.value.find(
+          ({ memberId }) => memberId === record.creditorId,
+        )?.balance;
+        if (creditorBalance === undefined || creditorBalance <= 0) {
+          abortReason = new Error(
+            "The selected creditor has no outstanding balance.",
+          );
+          transaction.abort();
+          return;
+        }
+        if (record.amount > creditorBalance) {
+          abortReason = new Error(
+            "The settlement cannot exceed the creditor's outstanding balance.",
+          );
+          transaction.abort();
+          return;
+        }
         store.add(record);
       };
       existingRecords.onerror = () => {
@@ -616,6 +698,7 @@ export function createGroupRepository(
     listLedgerRecords,
     checkGroupImport,
     importGroupRecords,
+    mergeGroupRecords,
     postExpense,
     postSettlement,
     createGroup,

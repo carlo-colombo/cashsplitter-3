@@ -52,3 +52,32 @@ test("posts partial and full repayments without changing expense history", async
   await expect(history.getByText("Dinner")).toBeVisible();
   await expect(history.getByText("Blair paid Alex $3.00")).toBeVisible();
 });
+
+test("does not allow paying a creditor more than their positive balance", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await page.getByLabel("Group name").fill("Creditor balance");
+  await page.getByLabel("People, one name per line").fill("Alex\nBlair\nCasey");
+  await page.getByRole("button", { name: "Create group" }).click();
+
+  await page.getByLabel("Description").fill("Taxi");
+  await page.getByLabel("Amount (EUR)").fill("10.00");
+  await page.getByLabel("Paid by").selectOption({ label: "Casey" });
+  await page.getByRole("button", { name: "Post expense" }).click();
+  await page.getByLabel("Description").fill("Snacks");
+  await page.getByLabel("Amount (EUR)").fill("10.00");
+  await page.getByLabel("Paid by").selectOption({ label: "Alex" });
+  await page.getByRole("button", { name: "Post expense" }).click();
+
+  await page.getByLabel("Debtor").selectOption({ label: /Blair owes/ });
+  await page.getByLabel("Creditor").selectOption({ label: "Casey" });
+  await page.getByLabel("Settlement amount (EUR)").fill("4.00");
+  await page.getByRole("button", { name: "Post settlement" }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "The settlement cannot exceed the creditor's outstanding balance.",
+  );
+  await expect(
+    page.getByRole("region", { name: "Ledger history" }).getByRole("listitem"),
+  ).toHaveCount(2);
+});

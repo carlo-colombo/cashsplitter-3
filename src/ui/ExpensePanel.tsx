@@ -76,9 +76,15 @@ export function ExpensePanel({
   )
     ? debtorId
     : (owingDebtors[0]?.memberId ?? "");
-  const eligibleCreditors = group.members.filter(
-    ({ id }) => id !== selectedDebtorId,
-  );
+  const eligibleCreditors = balances.success
+    ? group.members.filter(
+        ({ id }) =>
+          id !== selectedDebtorId &&
+          balances.value.some(
+            ({ memberId, balance }) => memberId === id && balance > 0,
+          ),
+      )
+    : [];
   const selectedCreditorId = eligibleCreditors.some(
     ({ id }) => id === creditorId,
   )
