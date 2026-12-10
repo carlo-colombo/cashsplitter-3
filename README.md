@@ -2,7 +2,7 @@
 
 A planned mobile-first, offline-first PWA for recording and sharing a trusted group's expenses. Each group has an immutable double-entry ledger; exported group bundles can be previewed and merged on another device.
 
-**Current status: CS3-00 and CS3-01 are `DEMO_READY`; CS3-14 is next.** Implementation of the full backlog is authorized and continues sequentially without waiting for per-slice demo acceptance. Keep each task `DEMO_READY` until its demo is accepted.
+**Current status: CS3-00 and CS3-01 are `DEMO_READY`; CS3-14 is `IN_PROGRESS` before CS3-02.** Implementation of the full backlog is authorized and continues sequentially without waiting for per-slice demo acceptance. Keep each task `DEMO_READY` until its demo is accepted.
 
 **Live demo:** [Open CashSplitter](https://carlo-colombo.github.io/cashsplitter-3/)
 
@@ -24,5 +24,9 @@ A planned mobile-first, offline-first PWA for recording and sharing a trusted gr
 - Core functionality works offline after the app is installed/loaded.
 - Visual direction: light warm notebook-paper background, subtle purple/blue rules, flat UI, readable non-cursive fonts; styling lives in a dedicated CSS file.
 - Toolchain baseline: TypeScript `>7.0.0`, Vite `>8.0.0`, and Biome for formatting/linting (OXC is an allowed speed-oriented alternative).
+
+## Local development
+
+Use Node.js `26.15.0` from `.nvmrc` (for example, run `nvm install`), then run `npm ci` and `npm run dev`.
 
 Implement one backlog slice at a time. Continue to the next slice after checks pass; keep each slice `DEMO_READY` until the owner accepts its demo.

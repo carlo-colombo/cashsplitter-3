@@ -1,6 +1,6 @@
 # CashSplitter 3 — Implementation backlog
 
-**Status:** CS3-00 and CS3-01 are `DEMO_READY`; CS3-14 is next. Implementation continues sequentially without waiting for per-slice demo acceptance. Task status and detailed scope live in each linked task file.
+**Status:** CS3-00 and CS3-01 are `DEMO_READY`; CS3-14 is `IN_PROGRESS` before CS3-02. Implementation continues sequentially without waiting for per-slice demo acceptance. Task status and detailed scope live in each linked task file.
 
 ## Workflow
 
