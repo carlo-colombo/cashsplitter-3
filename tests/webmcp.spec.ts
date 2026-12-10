@@ -1107,6 +1107,8 @@ function makeDependencies() {
   let factoryId = 0;
   const repository: GroupRepository = {
     listGroups: async () => structuredClone(groups),
+    listAllRecords: async () =>
+      structuredClone([...groupRecords, ...expenses, ...settlements]),
     listGroupRecords: async (groupId) =>
       structuredClone(
         groupRecords.filter((record) => record.groupId === groupId),

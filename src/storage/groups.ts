@@ -22,10 +22,12 @@ const databaseName = "cashsplitter";
 const databaseVersion = 2;
 const recordStoreName = "records";
 
-type StoredRecord = GroupRecord | LedgerRecord;
+export type GroupStoredRecord = GroupRecord | LedgerRecord;
+type StoredRecord = GroupStoredRecord;
 
 export type GroupRepository = {
   listGroups: () => Promise<GroupSummary[]>;
+  listAllRecords: () => Promise<GroupStoredRecord[]>;
   listGroupRecords: (groupId: string) => Promise<GroupRecord[]>;
   listExpenses: (groupId: string) => Promise<ExpensePostedRecord[]>;
   listLedgerRecords: (groupId: string) => Promise<LedgerRecord[]>;
@@ -217,6 +219,10 @@ export function createGroupRepository(
         ),
       ),
     );
+  }
+
+  function listAllRecords(): Promise<GroupStoredRecord[]> {
+    return readRecords();
   }
 
   function listGroupRecords(groupId: string): Promise<GroupRecord[]> {
@@ -693,6 +699,7 @@ export function createGroupRepository(
 
   return {
     listGroups,
+    listAllRecords,
     listGroupRecords,
     listExpenses,
     listLedgerRecords,

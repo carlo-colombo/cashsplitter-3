@@ -147,20 +147,18 @@ async function checkMerge(
     return invalid("Choose a bundle for a group saved on this device.");
 
   try {
-    const [groupRecords, ledgerRecords] = await Promise.all([
-      repository.listGroupRecords(bundle.groupId),
-      repository.listLedgerRecords(bundle.groupId),
-    ]);
+    const existingRecords = await repository.listAllRecords();
     const names = new Map(group.members.map(({ id, name }) => [id, name]));
     for (const record of bundle.records) {
       if (record.type === "member-added") {
         names.set(record.member.id, record.member.name);
       }
     }
-    const plan = planGroupMerge(bundle.groupId, bundle.records, [
-      ...groupRecords,
-      ...ledgerRecords,
-    ]);
+    const plan = planGroupMerge(
+      bundle.groupId,
+      bundle.records,
+      existingRecords,
+    );
     return {
       success: true,
       value: {

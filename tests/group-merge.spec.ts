@@ -130,6 +130,44 @@ test("rejects replacement group and member identities under new record IDs", () 
   });
 });
 
+test("previews record-ID collisions with other local groups as conflicts", async () => {
+  const repository = createGroupRepository(new IDBFactory());
+  const { group, baseRecords, createExpense } =
+    await makeStoredGroup(repository);
+  const ids = ["other-group", "cross-group-record", "other-member"];
+  await repository.createGroup(
+    {
+      name: "Other group",
+      currency: "EUR",
+      minorUnitDigits: 2,
+      memberNames: ["Pat"],
+    },
+    {
+      createId: () => ids.shift() ?? "unexpected-id",
+      now: () => "2026-03-22T00:00:00.000Z",
+    },
+  );
+  const incomingExpense = createExpense("cross-group-record", "Taxi", "5.00");
+  const source = bundleSource(group, [...baseRecords, incomingExpense]);
+
+  await expect(
+    previewGroupMergeCommand(repository, source),
+  ).resolves.toMatchObject({
+    success: true,
+    value: {
+      additions: [],
+      conflicts: [{ id: "cross-group-record", reason: "record-content" }],
+    },
+  });
+  await expect(
+    confirmGroupMergeCommand(repository, source),
+  ).resolves.toMatchObject({
+    success: false,
+    errors: ["The merge is blocked by 1 record conflict."],
+  });
+  await expect(repository.listExpenses(group.id)).resolves.toEqual([]);
+});
+
 test("previews without writes, appends only missing records, and is idempotent", async () => {
   const databaseFactory = new IDBFactory();
   const repository = createGroupRepository(databaseFactory);
