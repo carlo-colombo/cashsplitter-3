@@ -2,10 +2,12 @@ import {
   type CustomExpenseInput,
   createCustomSplitExpenseRecord,
   createEqualExpenseRecord,
+  createMultiPayerExpenseRecord,
   createRatioExpenseRecord,
   createSelectedEqualExpenseRecord,
   type EqualExpenseInput,
   type ExpensePostedRecord,
+  type MultiPayerExpenseInput,
   type RatioExpenseInput,
   type SelectedEqualExpenseInput,
 } from "../domain/expenses";
@@ -108,6 +110,30 @@ export async function postSelectedEqualSplitCommand(
   }
 
   const validation = createSelectedEqualExpenseRecord(input, group, factories);
+  if (!validation.success) return validation;
+  if (confirm && !confirm(validation.value, group)) {
+    return { success: true, cancelled: true };
+  }
+
+  await repository.postExpense(validation.value);
+  return { success: true, value: validation.value.id };
+}
+
+export async function postMultiPayerExpenseCommand(
+  repository: GroupRepository,
+  groupId: string,
+  input: MultiPayerExpenseInput,
+  factories: RecordFactories,
+  confirm?: (record: ExpensePostedRecord, group: GroupSummary) => boolean,
+): Promise<CommandResult<string>> {
+  const group = (await repository.listGroups()).find(
+    (candidate) => candidate.id === groupId,
+  );
+  if (!group) {
+    return { success: false, errors: ["Choose a saved group."] };
+  }
+
+  const validation = createMultiPayerExpenseRecord(input, group, factories);
   if (!validation.success) return validation;
   if (confirm && !confirm(validation.value, group)) {
     return { success: true, cancelled: true };

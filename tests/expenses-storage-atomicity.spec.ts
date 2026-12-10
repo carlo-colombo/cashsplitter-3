@@ -1,9 +1,13 @@
 import { expect, test } from "@playwright/test";
 import { IDBFactory } from "fake-indexeddb";
-import { postCustomSplitCommand } from "../src/application/expenses";
+import {
+  postCustomSplitCommand,
+  postMultiPayerExpenseCommand,
+} from "../src/application/expenses";
 import {
   createCustomSplitExpenseRecord,
   createEqualExpenseRecord,
+  createMultiPayerExpenseRecord,
   createRatioExpenseRecord,
   createSelectedEqualExpenseRecord,
 } from "../src/domain/expenses";
@@ -364,3 +368,82 @@ function openDatabase(databaseFactory: IDBFactory): Promise<IDBDatabase> {
     request.onerror = () => reject(request.error);
   });
 }
+
+test("atomically posts one multi-payer expense and rejects an invalid payer sum", async () => {
+  const databaseFactory = new IDBFactory();
+  const repository = createGroupRepository(databaseFactory);
+  let nextId = 0;
+  const factories = {
+    createId: () => `record-${nextId++}`,
+    now: () => "2026-03-22T12:00:00.000Z",
+  };
+  const groupId = await repository.createGroup(
+    {
+      name: "Multi-payer weekend",
+      currency: "USD",
+      minorUnitDigits: 2,
+      memberNames: ["Alex", "Blair", "Casey"],
+    },
+    factories,
+  );
+  const group = (await repository.listGroups()).find(
+    (candidate) => candidate.id === groupId,
+  );
+  expect(group).toBeDefined();
+  if (!group) return;
+  const [alex, blair] = group.members;
+  const input = {
+    description: "Group dinner",
+    amount: "100.00",
+    date: "2026-03-22",
+    payers: [
+      { memberId: alex.id, amount: 6000 },
+      { memberId: blair.id, amount: 4000 },
+    ],
+    splitMethod: "equal" as const,
+  };
+  const before = await repository.listAllRecords();
+
+  await expect(
+    postMultiPayerExpenseCommand(
+      repository,
+      groupId,
+      {
+        ...input,
+        payers: [
+          { memberId: alex.id, amount: 6000 },
+          { memberId: blair.id, amount: 3999 },
+        ],
+      },
+      factories,
+    ),
+  ).resolves.toMatchObject({
+    success: false,
+    errors: ["Payer contributions must total exactly the expense amount."],
+  });
+  expect(await repository.listAllRecords()).toEqual(before);
+
+  const expense = createMultiPayerExpenseRecord(input, group, {
+    createId: () => "multi-expense",
+    now: factories.now,
+  });
+  expect(expense.success).toBe(true);
+  if (!expense.success) return;
+  await repository.postExpense(expense.value);
+  await expect(
+    createGroupRepository(databaseFactory).listExpenses(groupId),
+  ).resolves.toEqual([expense.value]);
+
+  const mismatchedPayers = {
+    ...expense.value,
+    payers: expense.value.payers?.map((payer, index) =>
+      index === 0 ? { ...payer, amount: payer.amount - 1 } : payer,
+    ),
+  };
+  await expect(repository.postExpense(mismatchedPayers)).rejects.toThrow(
+    "Expense allocations and postings must balance.",
+  );
+  await expect(repository.listExpenses(groupId)).resolves.toEqual([
+    expense.value,
+  ]);
+});

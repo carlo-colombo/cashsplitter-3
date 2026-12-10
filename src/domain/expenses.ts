@@ -11,6 +11,11 @@ export type ExpenseAllocation = {
   amount: number;
 };
 
+export type ExpensePayerContribution = {
+  memberId: string;
+  amount: number;
+};
+
 export type ExpenseRatio = {
   memberId: string;
   weight: number;
@@ -27,7 +32,8 @@ export type ExpensePostedRecord = {
   total: number;
   currency: string;
   minorUnitDigits: number;
-  payer: { memberId: string; amount: number };
+  payer?: ExpensePayerContribution;
+  payers?: ExpensePayerContribution[];
   allocations: ExpenseAllocation[];
   allocationMethod: "equal" | "selected-equal" | "ratio" | "custom";
   ratios?: ExpenseRatio[];
@@ -74,6 +80,23 @@ export type RatioExpenseInput = EqualExpenseInput & {
 export type CustomExpenseInput = EqualExpenseInput & {
   allocations: readonly ExpenseAllocation[];
 };
+
+export type MultiPayerExpenseInput = {
+  description: string;
+  amount: string;
+  date: string;
+  payers: readonly ExpensePayerContribution[];
+  splitMethod: ExpensePostedRecord["allocationMethod"];
+  beneficiaryIds?: readonly string[];
+  ratios?: readonly ExpenseRatio[];
+  allocations?: readonly ExpenseAllocation[];
+};
+
+export function expensePayerContributions(
+  record: ExpensePostedRecord,
+): ExpensePayerContribution[] {
+  return record.payers ?? (record.payer ? [record.payer] : []);
+}
 
 export type ExpenseBalance = { memberId: string; balance: number };
 
@@ -406,6 +429,7 @@ function createExpenseRecord(
     memberIds: readonly string[],
   ) => Validation<ExpenseAllocation[]>,
   ratios?: ExpenseRatio[],
+  payerContributions?: readonly ExpensePayerContribution[],
 ): Validation<ExpensePostedRecord> {
   const errors: string[] = [];
   const description = input.description.trim();
@@ -415,12 +439,18 @@ function createExpenseRecord(
   const total = parseMinorUnits(input.amount, group.minorUnitDigits);
   if (!total.success) errors.push(...total.errors);
 
-  const payer = group.members.find(
-    (member) => member.id === input.payerId && !member.archived,
-  );
-  if (!payer) errors.push("Choose an active payer from this group.");
+  const payers = total.success
+    ? validatePayerContributions(
+        payerContributions ?? [
+          { memberId: input.payerId, amount: total.value },
+        ],
+        total.value,
+        group.members,
+      )
+    : null;
+  if (payers && !payers.success) errors.push(...payers.errors);
 
-  if (errors.length > 0 || !total.success || !payer) {
+  if (errors.length > 0 || !total.success || !payers?.success) {
     return { success: false, errors };
   }
 
@@ -438,7 +468,7 @@ function createExpenseRecord(
     total: total.value,
     currency: group.currency,
     minorUnitDigits: group.minorUnitDigits,
-    payer: { memberId: payer.id, amount: total.value },
+    payers: payers.value,
     allocations: allocations.value,
     allocationMethod,
     ...(ratios ? { ratios } : {}),
@@ -450,10 +480,138 @@ function createExpenseRecord(
           side: "debit" as const,
           amount: allocation.amount,
         })),
-      { memberId: payer.id, side: "credit", amount: total.value },
+      ...payers.value.map(({ memberId, amount }) => ({
+        memberId,
+        side: "credit" as const,
+        amount,
+      })),
     ],
   };
   return { success: true, value: record };
+}
+
+export function createMultiPayerExpenseRecord(
+  input: MultiPayerExpenseInput,
+  group: GroupSummary,
+  factories: { createId: () => string; now: () => string },
+): Validation<ExpensePostedRecord> {
+  const payers = Array.isArray(input.payers) ? input.payers : [];
+  const baseInput = {
+    description: input.description,
+    amount: input.amount,
+    date: input.date,
+    payerId: payers[0]?.memberId ?? "",
+  };
+  const base =
+    input.splitMethod === "ratio"
+      ? createRatioExpenseRecord(
+          { ...baseInput, ratios: input.ratios ?? [] },
+          group,
+          factories,
+        )
+      : input.splitMethod === "custom"
+        ? createCustomSplitExpenseRecord(
+            { ...baseInput, allocations: input.allocations ?? [] },
+            group,
+            factories,
+          )
+        : input.splitMethod === "selected-equal"
+          ? createSelectedEqualExpenseRecord(
+              { ...baseInput, beneficiaryIds: input.beneficiaryIds ?? [] },
+              group,
+              factories,
+            )
+          : input.splitMethod === "equal"
+            ? createEqualExpenseRecord(baseInput, group, factories)
+            : ({
+                success: false,
+                errors: ["Choose a supported split method."],
+              } as Validation<ExpensePostedRecord>);
+  if (!base.success) return base;
+
+  const contributions = validatePayerContributions(
+    payers,
+    base.value.total,
+    group.members,
+  );
+  if (!contributions.success) return contributions;
+
+  const { payers: _basePayers, ...baseRecord } = base.value;
+  return {
+    success: true,
+    value: {
+      ...baseRecord,
+      payers: contributions.value,
+      postings: [
+        ...baseRecord.postings.filter(({ side }) => side === "debit"),
+        ...contributions.value.map(({ memberId, amount }) => ({
+          memberId,
+          side: "credit" as const,
+          amount,
+        })),
+      ],
+    },
+  };
+}
+
+function validatePayerContributions(
+  payers: readonly ExpensePayerContribution[],
+  total: number,
+  members: readonly GroupMember[],
+): Validation<ExpensePayerContribution[]> {
+  if (!Array.isArray(payers) || payers.length === 0) {
+    return { success: false, errors: ["Choose who paid for this expense."] };
+  }
+  if (
+    payers.some(
+      (payer) =>
+        !payer ||
+        typeof payer.memberId !== "string" ||
+        !Number.isSafeInteger(payer.amount) ||
+        payer.amount <= 0,
+    )
+  ) {
+    return {
+      success: false,
+      errors: ["Enter a positive amount for each person who paid."],
+    };
+  }
+  if (new Set(payers.map(({ memberId }) => memberId)).size !== payers.length) {
+    return {
+      success: false,
+      errors: ["Choose each person who paid only once."],
+    };
+  }
+  if (
+    payers.some(
+      ({ memberId }) =>
+        !members.some((member) => member.id === memberId && !member.archived),
+    )
+  ) {
+    return {
+      success: false,
+      errors: [
+        payers.length === 1
+          ? "Choose an active payer from this group."
+          : "Choose active payers from this group.",
+      ],
+    };
+  }
+  if (
+    payers.reduce((sum, { amount }) => sum + BigInt(amount), 0n) !==
+    BigInt(total)
+  ) {
+    return {
+      success: false,
+      errors: ["Payer contributions must total exactly the expense amount."],
+    };
+  }
+  return {
+    success: true,
+    value: [...payers].sort((left, right) =>
+      compareIds(left.memberId, right.memberId),
+    ),
+  };
 }
 
 export function createSettlementRecord(
@@ -567,6 +725,13 @@ export function projectExpenseBalances(
       errors.push("Ledger history contains an invalid settlement.");
       continue;
     }
+    if (
+      record.type === "expense-posted" &&
+      !hasValidExpensePayerLedger(record)
+    ) {
+      errors.push("Ledger history contains an invalid expense.");
+      continue;
+    }
 
     let debits = 0n;
     let credits = 0n;
@@ -649,6 +814,34 @@ export function formatMinorUnits(
       return part.value;
     })
     .join("");
+}
+
+function hasValidExpensePayerLedger(record: ExpensePostedRecord): boolean {
+  if (record.payer !== undefined && record.payers !== undefined) return false;
+  const payers = expensePayerContributions(record);
+  if (
+    payers.length === 0 ||
+    new Set(payers.map(({ memberId }) => memberId)).size !== payers.length ||
+    payers.some(
+      (payer) =>
+        !payer.memberId.trim() ||
+        !Number.isSafeInteger(payer.amount) ||
+        payer.amount <= 0,
+    ) ||
+    payers.reduce((sum, { amount }) => sum + BigInt(amount), 0n) !==
+      BigInt(record.total)
+  ) {
+    return false;
+  }
+  const credits = record.postings.filter(({ side }) => side === "credit");
+  return (
+    credits.length === payers.length &&
+    payers.every(({ memberId, amount }) =>
+      credits.some(
+        (credit) => credit.memberId === memberId && credit.amount === amount,
+      ),
+    )
+  );
 }
 
 function isBalancedSettlementRecord(record: SettlementPostedRecord): boolean {

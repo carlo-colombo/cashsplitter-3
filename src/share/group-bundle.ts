@@ -1,5 +1,6 @@
 import {
   type ExpensePostedRecord,
+  expensePayerContributions,
   type LedgerRecord,
   type SettlementPostedRecord,
   splitByRatio,
@@ -214,9 +215,18 @@ function isExpensePostedRecord(value: unknown): value is ExpensePostedRecord {
     (value.total as number) > 0 &&
     isValidCurrency(value.currency) &&
     isMinorUnitDigits(value.minorUnitDigits) &&
-    isObject(value.payer) &&
-    isNonEmptyString(value.payer.memberId) &&
-    Number.isSafeInteger(value.payer.amount) &&
+    (value.payer === undefined) !== (value.payers === undefined) &&
+    (isObject(value.payer)
+      ? isNonEmptyString(value.payer.memberId) &&
+        Number.isSafeInteger(value.payer.amount)
+      : Array.isArray(value.payers) &&
+        value.payers.length > 0 &&
+        value.payers.every(
+          (payer) =>
+            isObject(payer) &&
+            isNonEmptyString(payer.memberId) &&
+            Number.isSafeInteger(payer.amount),
+        )) &&
     Array.isArray(value.allocations) &&
     value.allocations.every(
       (allocation) =>
@@ -316,12 +326,22 @@ function isValidExpense(
   group: JsonObject,
   memberIds: ReadonlySet<string>,
 ): boolean {
+  if (record.payer !== undefined && record.payers !== undefined) return false;
+  const payers = expensePayerContributions(record);
   if (
     record.currency !== group.currency ||
     record.minorUnitDigits !== group.minorUnitDigits ||
     !isValidDate(record.date) ||
-    record.payer.amount !== record.total ||
-    !memberIds.has(record.payer.memberId)
+    payers.length === 0 ||
+    new Set(payers.map(({ memberId }) => memberId)).size !== payers.length ||
+    payers.some(
+      (payer) =>
+        !Number.isSafeInteger(payer.amount) ||
+        payer.amount <= 0 ||
+        !memberIds.has(payer.memberId),
+    ) ||
+    payers.reduce((sum, { amount }) => sum + BigInt(amount), 0n) !==
+      BigInt(record.total)
   ) {
     return false;
   }
@@ -356,7 +376,9 @@ function isValidExpense(
   }
 
   const debitTotals = new Map<string, number>();
-  const credits = record.postings.filter(({ side }) => side === "credit");
+  const expectedCredits = new Map(
+    payers.map(({ memberId, amount }) => [memberId, amount]),
+  );
   let debits = 0n;
   let creditsTotal = 0n;
   for (const posting of record.postings) {
@@ -368,15 +390,16 @@ function isValidExpense(
         (debitTotals.get(posting.memberId) ?? 0) + posting.amount,
       );
     } else {
+      if (expectedCredits.get(posting.memberId) !== posting.amount)
+        return false;
+      expectedCredits.delete(posting.memberId);
       creditsTotal += BigInt(posting.amount);
     }
   }
   if (
     debits !== BigInt(record.total) ||
     creditsTotal !== BigInt(record.total) ||
-    credits.length !== 1 ||
-    credits[0].memberId !== record.payer.memberId ||
-    credits[0].amount !== record.total
+    expectedCredits.size > 0
   ) {
     return false;
   }

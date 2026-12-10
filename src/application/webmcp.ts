@@ -2,9 +2,12 @@ import {
   type CustomExpenseInput,
   type EqualExpenseInput,
   type ExpenseAllocation,
+  type ExpensePayerContribution,
   type ExpensePostedRecord,
   type ExpenseRatio,
+  expensePayerContributions,
   formatMinorUnits,
+  type MultiPayerExpenseInput,
   type RatioExpenseInput,
   type SelectedEqualExpenseInput,
   type SettlementInput,
@@ -25,6 +28,7 @@ import type { GroupRepository } from "../storage/groups";
 import {
   postCustomSplitCommand,
   postEqualExpenseCommand,
+  postMultiPayerExpenseCommand,
   postRatioSplitCommand,
   postSelectedEqualSplitCommand,
 } from "./expenses";
@@ -639,6 +643,104 @@ function createWebMcpTools(dependencies: WebMcpDependencies): Tool[] {
   });
 
   register({
+    name: "post_multi_payer_expense",
+    title: "Post an expense paid by multiple people",
+    description:
+      "Post a group-scoped expense with exact payer contributions and a supported split method after showing the shares and payments for confirmation.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        groupId: { type: "string", minLength: 1 },
+        description: { type: "string", minLength: 1 },
+        amount: { type: "string", pattern: "^[0-9]+([.][0-9]+)?$" },
+        date: { type: "string", format: "date" },
+        payers: {
+          type: "array",
+          minItems: 1,
+          items: {
+            type: "object",
+            properties: {
+              memberId: { type: "string", minLength: 1 },
+              amount: { type: "integer", minimum: 1 },
+            },
+            required: ["memberId", "amount"],
+            additionalProperties: false,
+          },
+        },
+        splitMethod: {
+          type: "string",
+          enum: ["equal", "selected-equal", "ratio", "custom"],
+        },
+        beneficiaryIds: {
+          type: "array",
+          items: { type: "string", minLength: 1 },
+          minItems: 1,
+          uniqueItems: true,
+        },
+        ratios: {
+          type: "array",
+          minItems: 1,
+          items: {
+            type: "object",
+            properties: {
+              memberId: { type: "string", minLength: 1 },
+              weight: { type: "integer", minimum: 1 },
+            },
+            required: ["memberId", "weight"],
+            additionalProperties: false,
+          },
+        },
+        allocations: {
+          type: "array",
+          minItems: 1,
+          items: {
+            type: "object",
+            properties: {
+              memberId: { type: "string", minLength: 1 },
+              amount: { type: "integer", minimum: 1 },
+            },
+            required: ["memberId", "amount"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: [
+        "groupId",
+        "description",
+        "amount",
+        "date",
+        "payers",
+        "splitMethod",
+      ],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["posted", "cancelled"] },
+        recordId: { type: "string" },
+      },
+      required: ["status"],
+      additionalProperties: false,
+    },
+    annotations: { consequentialHint: true },
+    execute: async (input) => {
+      const { groupId, ...expense } = parseMultiPayerExpenseInput(input);
+      const result = await postMultiPayerExpenseCommand(
+        dependencies.repository,
+        groupId,
+        expense,
+        dependencies.factories(),
+        (record, group) =>
+          dependencies.confirm(expenseConfirmation(record, group)),
+      );
+      if (!result.success) throw new Error(result.errors.join(" "));
+      if ("cancelled" in result) return { status: "cancelled" };
+      return { status: "posted", recordId: result.value };
+    },
+  });
+
+  register({
     name: "record_settlement",
     title: "Record a settlement",
     description:
@@ -1109,6 +1211,74 @@ function isCustomAllocationInput(value: unknown): value is ExpenseAllocation {
   );
 }
 
+function parseMultiPayerExpenseInput(
+  input: Record<string, unknown>,
+): MultiPayerExpenseInput & { groupId: string } {
+  if (
+    typeof input.groupId !== "string" ||
+    typeof input.description !== "string" ||
+    typeof input.amount !== "string" ||
+    typeof input.date !== "string" ||
+    !Array.isArray(input.payers) ||
+    !input.payers.every(isPayerInput) ||
+    (input.splitMethod !== "equal" &&
+      input.splitMethod !== "selected-equal" &&
+      input.splitMethod !== "ratio" &&
+      input.splitMethod !== "custom")
+  ) {
+    throw new Error(
+      "Provide a group, description, amount, date, payers, and split method.",
+    );
+  }
+  const expense: MultiPayerExpenseInput & { groupId: string } = {
+    groupId: input.groupId,
+    description: input.description,
+    amount: input.amount,
+    date: input.date,
+    payers: input.payers,
+    splitMethod: input.splitMethod,
+  };
+  if (input.beneficiaryIds !== undefined) {
+    if (
+      !Array.isArray(input.beneficiaryIds) ||
+      !input.beneficiaryIds.every((memberId) => typeof memberId === "string")
+    ) {
+      throw new Error("Provide one or more selected group member IDs.");
+    }
+    expense.beneficiaryIds = input.beneficiaryIds;
+  }
+  if (input.ratios !== undefined) {
+    if (!Array.isArray(input.ratios) || !input.ratios.every(isRatioInput)) {
+      throw new Error(
+        "Provide positive whole-number ratios for group members.",
+      );
+    }
+    expense.ratios = input.ratios;
+  }
+  if (input.allocations !== undefined) {
+    if (
+      !Array.isArray(input.allocations) ||
+      !input.allocations.every(isCustomAllocationInput)
+    ) {
+      throw new Error("Provide positive minor-unit amounts for group members.");
+    }
+    expense.allocations = input.allocations;
+  }
+  return expense;
+}
+
+function isPayerInput(value: unknown): value is ExpensePayerContribution {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    "memberId" in value &&
+    typeof value.memberId === "string" &&
+    "amount" in value &&
+    typeof value.amount === "number"
+  );
+}
+
 function parseSettlementInput(
   input: Record<string, unknown>,
 ): SettlementInput & { groupId: string } {
@@ -1178,7 +1348,17 @@ function expenseConfirmation(
       : record.allocationMethod === "custom"
         ? "Custom shares"
         : "Equal shares";
-  return `Post “${record.description}” to “${group.name}” on ${record.date} for ${formatMinorUnits(record.total, record.minorUnitDigits, record.currency)}. Paid by ${names.get(record.payer.memberId)}. ${splitLabel}: ${shares}.`;
+  const payers = expensePayerContributions(record);
+  const paidBy =
+    payers.length === 1
+      ? names.get(payers[0].memberId)
+      : payers
+          .map(
+            ({ memberId, amount }) =>
+              `${names.get(memberId)} ${formatMinorUnits(amount, record.minorUnitDigits, record.currency)}`,
+          )
+          .join(", ");
+  return `Post “${record.description}” to “${group.name}” on ${record.date} for ${formatMinorUnits(record.total, record.minorUnitDigits, record.currency)}. Paid by ${paidBy}. ${splitLabel}: ${shares}.`;
 }
 
 function parsePendingImportId(input: Record<string, unknown>): string {

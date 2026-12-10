@@ -1,5 +1,6 @@
 import {
   type ExpensePostedRecord,
+  expensePayerContributions,
   type LedgerRecord,
   projectExpenseBalances,
   type SettlementPostedRecord,
@@ -130,13 +131,21 @@ function hasBalancedSettlement(record: SettlementPostedRecord): boolean {
 }
 
 function hasBalancedExpense(record: ExpensePostedRecord): boolean {
+  if (record.payer !== undefined && record.payers !== undefined) return false;
+  const payers = expensePayerContributions(record);
   if (
     !Number.isSafeInteger(record.total) ||
     record.total <= 0 ||
-    !record.payer ||
-    !record.payer.memberId ||
-    !Number.isSafeInteger(record.payer.amount) ||
-    record.payer.amount !== record.total ||
+    payers.length === 0 ||
+    new Set(payers.map(({ memberId }) => memberId)).size !== payers.length ||
+    payers.some(
+      (payer) =>
+        !payer?.memberId ||
+        !Number.isSafeInteger(payer.amount) ||
+        payer.amount <= 0,
+    ) ||
+    payers.reduce((sum, { amount }) => sum + BigInt(amount), 0n) !==
+      BigInt(record.total) ||
     (record.allocationMethod !== "equal" &&
       record.allocationMethod !== "selected-equal" &&
       record.allocationMethod !== "ratio" &&
@@ -187,9 +196,11 @@ function hasBalancedExpense(record: ExpensePostedRecord): boolean {
   }
   if (allocated !== BigInt(record.total)) return false;
 
+  const expectedCredits = new Map(
+    payers.map(({ memberId, amount }) => [memberId, amount]),
+  );
   let debits = 0n;
   let credits = 0n;
-  let creditCount = 0;
   for (const posting of record.postings) {
     if (
       !posting?.memberId ||
@@ -203,19 +214,15 @@ function hasBalancedExpense(record: ExpensePostedRecord): boolean {
       expectedDebits.delete(posting.memberId);
       debits += BigInt(posting.amount);
     } else if (posting.side === "credit") {
-      if (
-        posting.memberId !== record.payer.memberId ||
-        posting.amount !== record.total
-      ) {
+      if (expectedCredits.get(posting.memberId) !== posting.amount)
         return false;
-      }
-      creditCount += 1;
+      expectedCredits.delete(posting.memberId);
       credits += BigInt(posting.amount);
     } else return false;
   }
   return (
     expectedDebits.size === 0 &&
-    creditCount === 1 &&
+    expectedCredits.size === 0 &&
     debits === BigInt(record.total) &&
     credits === BigInt(record.total)
   );
@@ -481,7 +488,7 @@ export function createGroupRepository(
           return;
         }
         const references = [
-          record.payer.memberId,
+          ...expensePayerContributions(record).map(({ memberId }) => memberId),
           ...record.allocations.map(({ memberId }) => memberId),
           ...record.postings.map(({ memberId }) => memberId),
         ];

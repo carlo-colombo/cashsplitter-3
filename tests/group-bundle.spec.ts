@@ -5,6 +5,7 @@ import { confirmGroupImportCommand } from "../src/application/group-import";
 import {
   createCustomSplitExpenseRecord,
   createEqualExpenseRecord,
+  createMultiPayerExpenseRecord,
   createRatioExpenseRecord,
   createSelectedEqualExpenseRecord,
   createSettlementRecord,
@@ -145,8 +146,11 @@ test("rejects unsupported, cross-group, duplicate, and unbalanced bundle data", 
   const outsideExpense = outsideMember.records.find(
     (record) => record.type === "expense-posted",
   );
-  const payer = outsideExpense?.payer as Record<string, unknown>;
-  payer.memberId = "person-from-another-group";
+  const payers = outsideExpense?.payers as
+    | Array<Record<string, unknown>>
+    | undefined;
+  if (!payers?.[0]) throw new Error("Expense payers fixture is missing.");
+  payers[0].memberId = "person-from-another-group";
   expect(decodeGroupBundle(JSON.stringify(outsideMember))).toMatchObject({
     success: false,
     errors: [
@@ -423,3 +427,68 @@ function fixture(): {
     records: [...groupRecords, expense.value, settlement.value],
   };
 }
+
+test("round-trips multi-payer expenses and rejects tampered payer totals", async () => {
+  const repository = createGroupRepository(new IDBFactory());
+  let id = 0;
+  const factories = {
+    createId: () => `record-${id++}`,
+    now: () => "2026-03-22T12:00:00.000Z",
+  };
+  const groupId = await repository.createGroup(
+    {
+      name: "Shared weekend",
+      currency: "EUR",
+      minorUnitDigits: 2,
+      memberNames: ["Alex", "Sam", "Taylor"],
+    },
+    factories,
+  );
+  const group = (await repository.listGroups())[0];
+  const expense = createMultiPayerExpenseRecord(
+    {
+      description: "Shared dinner",
+      amount: "100.00",
+      date: "2026-03-22",
+      payers: [
+        { memberId: group.members[0].id, amount: 6000 },
+        { memberId: group.members[1].id, amount: 4000 },
+      ],
+      splitMethod: "ratio",
+      ratios: [
+        { memberId: group.members[0].id, weight: 1 },
+        { memberId: group.members[2].id, weight: 3 },
+      ],
+    },
+    group,
+    factories,
+  );
+  expect(expense.success).toBe(true);
+  if (!expense.success) return;
+  await repository.postExpense(expense.value);
+  const exported = await exportGroupBundleCommand(
+    repository,
+    groupId,
+    "2026-03-22T13:00:00.000Z",
+  );
+  expect(exported.success).toBe(true);
+  if (!exported.success) return;
+  const serialized = serializeGroupBundle(exported.value);
+  expect(decodeGroupBundle(serialized)).toMatchObject({ success: true });
+
+  const source = JSON.parse(serialized) as {
+    records: Array<Record<string, unknown>>;
+  };
+  const tampered = structuredClone(source);
+  const bundledExpense = tampered.records.find(
+    (record) => record.type === "expense-posted",
+  );
+  const payers = bundledExpense?.payers as Array<{ amount: number }>;
+  payers[0].amount -= 1;
+  expect(decodeGroupBundle(JSON.stringify(tampered))).toMatchObject({
+    success: false,
+    errors: [
+      "The bundle contains an expense with invalid group references or ledger amounts.",
+    ],
+  });
+});

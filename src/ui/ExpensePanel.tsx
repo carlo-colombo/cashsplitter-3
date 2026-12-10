@@ -1,12 +1,14 @@
 import { useState } from "preact/hooks";
 import {
   postCustomSplitCommand,
+  postMultiPayerExpenseCommand,
   postRatioSplitCommand,
   postSelectedEqualSplitCommand,
 } from "../application/expenses";
 import { postSettlementCommand } from "../application/settlements";
 import {
   type ExpenseAllocation,
+  expensePayerContributions,
   formatMinorUnits,
   type LedgerRecord,
   parseMinorUnits,
@@ -34,6 +36,8 @@ export function ExpensePanel({
   onPosted: () => Promise<void>;
 }) {
   const [amount, setAmount] = useState("");
+  const [splitPayment, setSplitPayment] = useState(false);
+  const [payerAmounts, setPayerAmounts] = useState<Record<string, string>>({});
   const [beneficiaryIds, setBeneficiaryIds] = useState<string[] | null>(null);
   const [splitMethod, setSplitMethod] = useState<"equal" | "ratio" | "custom">(
     "equal",
@@ -127,26 +131,55 @@ export function ExpensePanel({
         description: String(formData.get("description") ?? ""),
         amount: String(formData.get("amount") ?? ""),
         date: String(formData.get("date") ?? ""),
-        payerId: String(formData.get("payerId") ?? ""),
       };
       const selectedIds = formData.getAll("beneficiaryIds").map(String);
-      const result =
-        splitMethod === "custom"
+      const customAllocations = selectedIds.map((memberId) => {
+        const parsed = parseMinorUnits(
+          String(formData.get(`customAmount-${memberId}`) ?? ""),
+          group.minorUnitDigits,
+        );
+        return {
+          memberId,
+          amount: parsed.success ? parsed.value : Number.NaN,
+        };
+      });
+      const ratioShares = selectedIds.map((memberId) => ({
+        memberId,
+        weight: Number(formData.get(`ratioWeight-${memberId}`)),
+      }));
+      const payers = activeMembers.flatMap(({ id }) => {
+        const entered = String(formData.get(`payerAmount-${id}`) ?? "").trim();
+        if (!entered) return [];
+        const parsed = parseMinorUnits(entered, group.minorUnitDigits);
+        return [
+          { memberId: id, amount: parsed.success ? parsed.value : Number.NaN },
+        ];
+      });
+      const result = splitPayment
+        ? await postMultiPayerExpenseCommand(
+            repository,
+            group.id,
+            {
+              ...expense,
+              payers,
+              splitMethod:
+                splitMethod === "equal" ? "selected-equal" : splitMethod,
+              ...(splitMethod === "equal"
+                ? { beneficiaryIds: selectedIds }
+                : splitMethod === "ratio"
+                  ? { ratios: ratioShares }
+                  : { allocations: customAllocations }),
+            },
+            newRecordFactories(),
+          )
+        : splitMethod === "custom"
           ? await postCustomSplitCommand(
               repository,
               group.id,
               {
                 ...expense,
-                allocations: selectedIds.map((memberId) => {
-                  const parsed = parseMinorUnits(
-                    String(formData.get(`customAmount-${memberId}`) ?? ""),
-                    group.minorUnitDigits,
-                  );
-                  return {
-                    memberId,
-                    amount: parsed.success ? parsed.value : Number.NaN,
-                  };
-                }),
+                payerId: String(formData.get("payerId") ?? ""),
+                allocations: customAllocations,
               },
               newRecordFactories(),
             )
@@ -156,17 +189,19 @@ export function ExpensePanel({
                 group.id,
                 {
                   ...expense,
-                  ratios: selectedIds.map((memberId) => ({
-                    memberId,
-                    weight: Number(formData.get(`ratioWeight-${memberId}`)),
-                  })),
+                  payerId: String(formData.get("payerId") ?? ""),
+                  ratios: ratioShares,
                 },
                 newRecordFactories(),
               )
             : await postSelectedEqualSplitCommand(
                 repository,
                 group.id,
-                { ...expense, beneficiaryIds: selectedIds },
+                {
+                  ...expense,
+                  payerId: String(formData.get("payerId") ?? ""),
+                  beneficiaryIds: selectedIds,
+                },
                 newRecordFactories(),
               );
       if (!result.success) {
@@ -177,6 +212,8 @@ export function ExpensePanel({
       await onPosted();
       form.reset();
       setAmount("");
+      setSplitPayment(false);
+      setPayerAmounts({});
       setBeneficiaryIds(null);
       setSplitMethod("equal");
       setRatioWeights({});
@@ -292,19 +329,61 @@ export function ExpensePanel({
             <option value="ratio">Ratio shares</option>
             <option value="custom">Custom amounts</option>
           </select>
-          <label for="expense-payer">Paid by</label>
-          <select
-            id="expense-payer"
-            name="payerId"
-            defaultValue={activeMembers[0]?.id}
-            required
-          >
-            {activeMembers.map((member) => (
-              <option key={member.id} value={member.id}>
-                {member.name}
-              </option>
-            ))}
-          </select>
+          <label class="checkbox-label">
+            <input
+              type="checkbox"
+              checked={splitPayment}
+              onChange={(event) => setSplitPayment(event.currentTarget.checked)}
+            />
+            Split payment between people
+          </label>
+          {splitPayment ? (
+            <fieldset class="allocation-options">
+              <legend>Who paid and how much ({group.currency})</legend>
+              <p id="payer-amount-help" class="form-help">
+                Enter a positive amount for each person who paid with up to{" "}
+                {group.minorUnitDigits} decimal places. Payments must total the
+                expense amount exactly.
+              </p>
+              {activeMembers.map((member) => (
+                <label key={member.id} for={`payer-amount-${member.id}`}>
+                  {member.name} paid ({group.currency})
+                  <input
+                    id={`payer-amount-${member.id}`}
+                    name={`payerAmount-${member.id}`}
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    maxLength={24}
+                    aria-describedby="payer-amount-help"
+                    value={payerAmounts[member.id] ?? ""}
+                    onInput={(event) =>
+                      setPayerAmounts((current) => ({
+                        ...current,
+                        [member.id]: event.currentTarget.value,
+                      }))
+                    }
+                  />
+                </label>
+              ))}
+            </fieldset>
+          ) : (
+            <>
+              <label for="expense-payer">Paid by</label>
+              <select
+                id="expense-payer"
+                name="payerId"
+                defaultValue={activeMembers[0]?.id}
+                required
+              >
+                {activeMembers.map((member) => (
+                  <option key={member.id} value={member.id}>
+                    {member.name}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
           <fieldset class="beneficiary-options">
             <legend>People sharing this expense</legend>
             {activeMembers.map((member) => (
@@ -549,7 +628,14 @@ export function ExpensePanel({
                       record.minorUnitDigits,
                       record.currency,
                     )}{" "}
-                    · {record.date} · Paid by {names.get(record.payer.memberId)}
+                    · {record.date} · Paid by{" "}
+                    {expensePayerContributions(record)
+                      .map(({ memberId, amount }) =>
+                        expensePayerContributions(record).length === 1
+                          ? names.get(memberId)
+                          : `${names.get(memberId)} ${formatMinorUnits(amount, record.minorUnitDigits, record.currency)}`,
+                      )
+                      .join(", ")}
                   </span>
                   <span>
                     Shares:{" "}

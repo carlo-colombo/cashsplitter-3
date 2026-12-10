@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import {
   createCustomSplitExpenseRecord,
   createEqualExpenseRecord,
+  createMultiPayerExpenseRecord,
   createRatioExpenseRecord,
   createSelectedEqualExpenseRecord,
   createSettlementRecord,
@@ -237,7 +238,7 @@ test("builds one balanced, group-scoped immutable expense journal", () => {
     groupId: "trip-1",
     type: "expense-posted",
     total: 1000,
-    payer: { memberId: "member-b", amount: 1000 },
+    payers: [{ memberId: "member-b", amount: 1000 }],
     allocationMethod: "equal",
   });
   expect(
@@ -751,4 +752,150 @@ test("projects credits minus debits and preserves the group zero-sum invariant",
   ).toMatchObject({
     success: false,
   });
+});
+
+test("posts one balanced journal for multiple payers across every split method", () => {
+  const input = {
+    description: "Shared trip",
+    amount: "100.00",
+    date: "2026-03-22",
+    payers: [
+      { memberId: "member-c", amount: 4000 },
+      { memberId: "member-a", amount: 6000 },
+    ],
+  };
+  const factories = {
+    createId: () => "multi-expense",
+    now: () => "2026-03-22T12:00:00.000Z",
+  };
+  const cases = [
+    {
+      splitMethod: "equal" as const,
+      expected: [
+        { memberId: "member-a", amount: 3334 },
+        { memberId: "member-b", amount: 3333 },
+        { memberId: "member-c", amount: 3333 },
+      ],
+    },
+    {
+      splitMethod: "selected-equal" as const,
+      beneficiaryIds: ["member-c", "member-a"],
+      expected: [
+        { memberId: "member-a", amount: 5000 },
+        { memberId: "member-c", amount: 5000 },
+      ],
+    },
+    {
+      splitMethod: "ratio" as const,
+      ratios: [
+        { memberId: "member-a", weight: 2 },
+        { memberId: "member-b", weight: 1 },
+      ],
+      expected: [
+        { memberId: "member-a", amount: 6667 },
+        { memberId: "member-b", amount: 3333 },
+      ],
+    },
+    {
+      splitMethod: "custom" as const,
+      allocations: [
+        { memberId: "member-a", amount: 2500 },
+        { memberId: "member-b", amount: 7500 },
+      ],
+      expected: [
+        { memberId: "member-a", amount: 2500 },
+        { memberId: "member-b", amount: 7500 },
+      ],
+    },
+  ];
+
+  for (const entry of cases) {
+    const expense = createMultiPayerExpenseRecord(
+      { ...input, ...entry },
+      group,
+      factories,
+    );
+    expect(expense.success).toBe(true);
+    if (!expense.success) continue;
+    expect(expense.value.payers).toEqual([
+      { memberId: "member-a", amount: 6000 },
+      { memberId: "member-c", amount: 4000 },
+    ]);
+    expect(expense.value.allocations).toEqual(entry.expected);
+    expect(expense.value.allocationMethod).toBe(entry.splitMethod);
+    const debits = expense.value.postings
+      .filter(({ side }) => side === "debit")
+      .reduce((sum, { amount }) => sum + BigInt(amount), 0n);
+    const credits = expense.value.postings
+      .filter(({ side }) => side === "credit")
+      .reduce((sum, { amount }) => sum + BigInt(amount), 0n);
+    expect(debits).toBe(BigInt(expense.value.total));
+    expect(credits).toBe(BigInt(expense.value.total));
+    expect(
+      expense.value.postings.filter(({ side }) => side === "credit"),
+    ).toHaveLength(2);
+    expect(
+      projectExpenseBalances([expense.value], group.id, group.members),
+    ).toMatchObject({ success: true });
+  }
+});
+
+test("rejects invalid payer contributions without creating a record", () => {
+  const input = {
+    description: "Shared trip",
+    amount: "100.00",
+    date: "2026-03-22",
+    payers: [
+      { memberId: "member-a", amount: 6000 },
+      { memberId: "member-b", amount: 4000 },
+    ],
+    splitMethod: "equal" as const,
+  };
+  const factories = { createId: () => "unused", now: () => "unused" };
+
+  expect(
+    createMultiPayerExpenseRecord(
+      {
+        ...input,
+        payers: [
+          { memberId: "member-a", amount: 6000 },
+          { memberId: "member-b", amount: 3999 },
+        ],
+      },
+      group,
+      factories,
+    ),
+  ).toMatchObject({
+    success: false,
+    errors: ["Payer contributions must total exactly the expense amount."],
+  });
+  for (const payers of [
+    [],
+    [
+      { memberId: "member-a", amount: 10000 },
+      { memberId: "member-a", amount: 10000 },
+    ],
+    [{ memberId: "member-a", amount: 0 }],
+    [{ memberId: "member-a", amount: -1 }],
+    [{ memberId: "member-a", amount: Number.NaN }],
+    [{ memberId: "member-a", amount: Number.MAX_SAFE_INTEGER + 1 }],
+    [{ memberId: "outside-group", amount: 10000 }],
+  ]) {
+    expect(
+      createMultiPayerExpenseRecord({ ...input, payers }, group, factories)
+        .success,
+    ).toBe(false);
+  }
+  expect(
+    createMultiPayerExpenseRecord(
+      { ...input, splitMethod: "selected-equal", beneficiaryIds: ["member-b"] },
+      {
+        ...group,
+        members: group.members.map((member) =>
+          member.id === "member-b" ? { ...member, archived: true } : member,
+        ),
+      },
+      factories,
+    ).success,
+  ).toBe(false);
 });

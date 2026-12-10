@@ -61,7 +61,7 @@ test("registers scoped schemas and safety hints through the injected registrar",
   expect(settled).toBe(false);
   finishRegistration();
   expect(await registration).toBe(true);
-  expect(await readiness[0]).toHaveLength(19);
+  expect(await readiness[0]).toHaveLength(20);
   expect(registrations.map(({ tool }) => tool.name)).toEqual([
     "list_groups",
     "create_group",
@@ -71,6 +71,7 @@ test("registers scoped schemas and safety hints through the injected registrar",
     "post_selected_equal_split",
     "post_ratio_split",
     "post_custom_split",
+    "post_multi_payer_expense",
     "record_settlement",
     "preview_group_import",
     "confirm_group_import",
@@ -117,6 +118,9 @@ test("registers scoped schemas and safety hints through the injected registrar",
     consequentialHint: true,
   });
   expect(tools.get("post_custom_split")?.annotations).toEqual({
+    consequentialHint: true,
+  });
+  expect(tools.get("post_multi_payer_expense")?.annotations).toEqual({
     consequentialHint: true,
   });
   expect(tools.get("record_settlement")?.annotations).toEqual({
@@ -316,6 +320,36 @@ test("registers scoped schemas and safety hints through the injected registrar",
       "date",
       "payerId",
       "allocations",
+    ],
+    additionalProperties: false,
+  });
+  expect(tools.get("post_multi_payer_expense")?.inputSchema).toMatchObject({
+    properties: {
+      payers: {
+        type: "array",
+        minItems: 1,
+        items: {
+          type: "object",
+          properties: {
+            memberId: { type: "string", minLength: 1 },
+            amount: { type: "integer", minimum: 1 },
+          },
+          required: ["memberId", "amount"],
+          additionalProperties: false,
+        },
+      },
+      splitMethod: {
+        type: "string",
+        enum: ["equal", "selected-equal", "ratio", "custom"],
+      },
+    },
+    required: [
+      "groupId",
+      "description",
+      "amount",
+      "date",
+      "payers",
+      "splitMethod",
     ],
     additionalProperties: false,
   });
@@ -718,6 +752,86 @@ test("validates and confirms exact custom shares through the shared posting comm
   ]);
   expect(setup.writes).toEqual(["expense:group-1"]);
   expect(setup.confirmations).toHaveLength(2);
+});
+
+test("validates and confirms multi-payer contributions through the shared posting command", async () => {
+  const setup = makeDependencies();
+  setup.groups[0].members.push({ id: "member-2", name: "Sam" });
+  setup.confirmAnswers.push(false, true);
+  const registrar = collectTools();
+  await registerWebMcpTools(registrar.registrar, setup.dependencies);
+  const invoke = async (input: Record<string, unknown>) =>
+    registrar.tools.get("post_multi_payer_expense")?.execute(input, {
+      signal: new AbortController().signal,
+    });
+  const base = {
+    groupId: "group-1",
+    description: "Group dinner",
+    amount: "10.00",
+    date: "2026-03-22",
+    payers: [
+      { memberId: "member-1", amount: 600 },
+      { memberId: "member-2", amount: 400 },
+    ],
+    splitMethod: "equal",
+  };
+
+  await expect(
+    invoke({
+      ...base,
+      payers: [
+        { memberId: "member-1", amount: 600 },
+        { memberId: "member-2", amount: 399 },
+      ],
+    }),
+  ).rejects.toThrow("Payer contributions must total exactly");
+  await expect(
+    invoke({
+      ...base,
+      payers: [
+        { memberId: "member-1", amount: 500 },
+        { memberId: "member-1", amount: 500 },
+      ],
+    }),
+  ).rejects.toThrow("only once");
+  await expect(
+    invoke({
+      ...base,
+      payers: [{ memberId: "outside-group-member", amount: 1000 }],
+    }),
+  ).rejects.toThrow("Choose an active payer from this group");
+  await expect(
+    invoke({
+      ...base,
+      groupId: "outside-group",
+    }),
+  ).rejects.toThrow("Choose a saved group");
+  expect(setup.confirmations).toEqual([]);
+  expect(setup.writes).toEqual([]);
+  expect(setup.expenses).toEqual([]);
+
+  await expect(invoke(base)).resolves.toEqual({ status: "cancelled" });
+  expect(setup.confirmations).toEqual([
+    "Post “Group dinner” to “Weekend” on 2026-03-22 for €10.00. Paid by Alex €6.00, Sam €4.00. Equal shares: Alex: €5.00, Sam: €5.00.",
+  ]);
+  expect(setup.writes).toEqual([]);
+
+  await expect(invoke(base)).resolves.toMatchObject({ status: "posted" });
+  expect(setup.expenses).toMatchObject([
+    {
+      payers: [
+        { memberId: "member-1", amount: 600 },
+        { memberId: "member-2", amount: 400 },
+      ],
+      postings: [
+        { memberId: "member-1", side: "debit", amount: 500 },
+        { memberId: "member-2", side: "debit", amount: 500 },
+        { memberId: "member-1", side: "credit", amount: 600 },
+        { memberId: "member-2", side: "credit", amount: 400 },
+      ],
+    },
+  ]);
+  expect(setup.writes).toEqual(["expense:group-1"]);
 });
 
 test("requires visible confirmation before posting a settlement tool write", async () => {
@@ -1289,6 +1403,7 @@ test("smoke-tests tool registration when the browser supports WebMCP", async ({
         "post_selected_equal_split",
         "post_ratio_split",
         "post_custom_split",
+        "post_multi_payer_expense",
         "record_settlement",
         "preview_group_import",
         "confirm_group_import",
