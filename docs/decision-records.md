@@ -11,7 +11,7 @@
 
 **Recommendation rationale:** A is the smallest model that keeps the ledger balanced and directly derives each member's net position. It still requires invariant tests and a clear UI explanation that balances are obligations, not bank-account balances.
 
-**Owner answer:** ______
+**Owner answer:** ___A___
 
 ## ADR-002 — App/build stack
 
@@ -23,7 +23,7 @@
 
 **Recommendation rationale:** A is the smallest change from the strongest existing domain-oriented codebase. Browser E2E tooling can still run through the selected test runner independently of the app build tool.
 
-**Owner answer:** ______
+**Owner answer:** ___B___
 
 ## ADR-003 — Cross-device record metadata and deterministic replay
 
@@ -35,7 +35,7 @@
 
 **Recommendation rationale:** B avoids trusting clocks or maintaining a distributed sequence for a local-first app with manual file exchange. User-entered expense date, recorded timestamp, and record ID should be retained in exports; none should be treated as proof of authorship.
 
-**Owner answer:** ______
+**Owner answer:** ___B___
 
 ## PDR-001 — Import size limit and conflict behavior
 
@@ -47,7 +47,7 @@
 
 **Recommendation rationale:** A bounds phone resource use and matches the current validation language that conflicts block a merge.
 
-**Owner answer:** ______
+**Owner answer:** ___C___
 
 ## PDR-002 — Removing a member
 
@@ -59,7 +59,7 @@
 
 **Recommendation rationale:** B preserves the ledger and supports normal group cleanup without invalidating old expenses. A re-add should restore the same member ID, not create ambiguous duplicates.
 
-**Owner answer:** ______
+**Owner answer:** ___B___
 
 ## ADR-004 — Android install/share-target support boundary
 
@@ -71,7 +71,7 @@
 
 **Recommendation rationale:** A provides a testable launch target while preserving fallback imports elsewhere. Web Share Target and install prompts vary by browser/version, so the support promise should be explicit.
 
-**Owner answer:** ______
+**Owner answer:** ___A + support file picker for import___
 
 ## Decision status
 
