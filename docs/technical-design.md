@@ -36,7 +36,7 @@ static/         HTML shell, manifest, icons, locally bundled assets
  docs/          product and technical decisions
 ```
 
-Use Node.js, TypeScript, Preact, and Vite for the static SPA. Hash-based routes are compatible with GitHub Pages project paths. Keep domain logic separate from UI and storage; do not adopt HTMX/service-worker-as-server just because a prototype used it.
+Use Node.js, TypeScript 7.0.0 or later, Preact, and Vite 8.0.0 or later for the static SPA. Use Biome for formatting and linting; OXC is an acceptable replacement if speed is a demonstrated need. Pin compatible versions in the lockfile and CI. Hash-based routes are compatible with GitHub Pages project paths. Keep domain logic separate from UI and storage; do not adopt HTMX/service-worker-as-server just because a prototype used it.
 
 ## 3. Domain and ledger model
 
@@ -153,7 +153,7 @@ A GitHub Actions workflow should:
 
 1. Run on pull requests and pushes to `main`.
 2. Install the pinned toolchain/dependencies reproducibly, including the selected browser-test runner and browser.
-3. Run formatting/lint checks, all unit/integration tests, readable end-to-end flows, and a production build on every pull request.
+3. Run `tsc --noEmit`, Biome format/lint checks, all unit/integration tests, readable end-to-end flows, and a production build on every pull request. Enforce the TypeScript/Vite minimum versions in the package manifest and CI.
 4. Deploy the build artifact to GitHub Pages only from `main` and only after tests/build pass.
 5. Run a small post-deploy smoke check when practical; keep PR checks independent from deployment.
 

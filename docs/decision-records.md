@@ -12,9 +12,9 @@
 
 ## ADR-002 — App/build stack
 
-**Decision:** Use Node.js, TypeScript, Preact, and Vite.
+**Decision:** Use Node.js, TypeScript 7.0.0 or later, Preact, and Vite 8.0.0 or later. Use Biome for formatting and linting. OXC is an acceptable replacement if its speed provides a concrete benefit; do not run both toolchains without a need.
 
-**Rationale:** The owner selected the mainstream Node/Vite tooling while retaining TypeScript and Preact. Build static assets for GitHub Pages. Pin Node and dependencies in CI. Keep Playwright as the recommended browser E2E runner unless implementation reveals a concrete issue.
+**Rationale:** The owner selected mainstream Node/Vite tooling while retaining TypeScript and Preact, with explicit modern-version floors. Build static assets for GitHub Pages. Pin compatible Node and dependency versions in CI. Keep Playwright as the recommended browser E2E runner unless implementation reveals a concrete issue.
 
 ## ADR-003 — Cross-device record metadata and deterministic replay
 
