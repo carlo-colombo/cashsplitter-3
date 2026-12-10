@@ -123,7 +123,19 @@ export function App({ repository }: { repository: GroupRepository }) {
   return (
     <div class="app-shell">
       <header class="site-header">
-        <p class="wordmark">CashSplitter</p>
+        <button
+          class="wordmark"
+          type="button"
+          aria-label="CashSplitter home"
+          onClick={() => {
+            if (selectedGroupId !== null) {
+              setSelectedGroupId(null);
+              setSaveError("");
+            }
+          }}
+        >
+          CashSplitter
+        </button>
       </header>
       <main class="main-content">
         <section
