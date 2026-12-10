@@ -63,17 +63,18 @@ test("registers scoped schemas and safety hints through the injected registrar",
   }
 
   const tools = new Map(registrations.map(({ tool }) => [tool.name, tool]));
-  expect(tools.get("list_groups")?.annotations).toEqual({ readOnlyHint: true });
+  expect(tools.get("list_groups")?.annotations).toEqual({
+    readOnlyHint: true,
+    untrustedContentHint: true,
+  });
   expect(tools.get("check_updates")?.annotations).toEqual({
     readOnlyHint: true,
   });
   expect(tools.get("create_group")?.annotations).toEqual({
     consequentialHint: true,
-    untrustedContentHint: true,
   });
   expect(tools.get("add_member")?.annotations).toEqual({
     consequentialHint: true,
-    untrustedContentHint: true,
   });
   expect(tools.get("apply_update")?.annotations).toEqual({
     consequentialHint: true,

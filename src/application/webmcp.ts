@@ -123,7 +123,7 @@ function createWebMcpTools(dependencies: WebMcpDependencies): Tool[] {
       required: ["groups"],
       additionalProperties: false,
     },
-    annotations: { readOnlyHint: true },
+    annotations: { readOnlyHint: true, untrustedContentHint: true },
     execute: async () => ({
       groups: (await dependencies.repository.listGroups()).map(
         ({ id, name, currency, members }) => ({
@@ -155,7 +155,7 @@ function createWebMcpTools(dependencies: WebMcpDependencies): Tool[] {
       additionalProperties: false,
     },
     outputSchema: createGroupOutput,
-    annotations: { consequentialHint: true, untrustedContentHint: true },
+    annotations: { consequentialHint: true },
     execute: async (input) => {
       const details = parseGroupInput(input);
       const result = await createGroupCommand(
@@ -188,7 +188,7 @@ function createWebMcpTools(dependencies: WebMcpDependencies): Tool[] {
       additionalProperties: false,
     },
     outputSchema: addMemberOutput,
-    annotations: { consequentialHint: true, untrustedContentHint: true },
+    annotations: { consequentialHint: true },
     execute: async (input) => {
       const { groupId, name } = parseMemberInput(input);
       const group = (await dependencies.repository.listGroups()).find(
