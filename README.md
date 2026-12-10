@@ -10,6 +10,7 @@ A planned mobile-first, offline-first PWA for recording and sharing a trusted gr
 - [Technical design](docs/technical-design.md) — proposed data model, offline architecture, import/merge, testing, and CI/CD.
 - [Decision records](docs/decision-records.md) — accepted ADR/PDR outcomes and implementation consequences.
 - [Prior-art review](docs/prior-art.md) — findings from `CashSplitter`, `cashsplitter-2`, and `cashsplitter-htmx-sw`.
+- [Implementation backlog](tasks/backlog.md) — prioritized, demoable vertical slices with test criteria and Git-based progress status.
 - [Agent guide](AGENTS.md) — project constraints and working agreements.
 
 ## Core constraints

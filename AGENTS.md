@@ -25,7 +25,8 @@ This repository is currently **documentation and planning only**. Do not create 
 4. Use dependency injection/inversion at real boundaries and wire production dependencies at the app composition root. Do not monkey-patch dependencies or globals in tests; inject small fakes for unit tests and use real adapters in integration/E2E tests where practical.
 5. For implementation work, test money arithmetic, ledger invariants, import/merge edge cases, offline behavior, and mobile interaction. Run relevant tests and build before committing; do not claim checks passed unless they were run.
 6. Commit and push completed, coherent changes continuously as requested by the project owner. Check `git status` first; never include unrelated files or secrets.
-7. Do not modify the earlier CashSplitter repositories as part of this project unless explicitly asked.
+7. Keep feature work in `tasks/backlog.md` as one vertical slice at a time. Update its Git-tracked status/commit reference as work progresses; use `DEMO_READY` until the user accepts the demo and mark `DONE` only after tests pass and the demo is accepted.
+8. Do not modify the earlier CashSplitter repositories as part of this project unless explicitly asked.
 
 ## Planned validation bar
 
