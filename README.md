@@ -8,6 +8,7 @@ A planned mobile-first, offline-first PWA for recording and sharing a trusted gr
 
 - [Functional specification](docs/functional-spec.md) — product behavior, acceptance criteria, privacy, and scope.
 - [Technical design](docs/technical-design.md) — proposed data model, offline architecture, import/merge, testing, and CI/CD.
+- [Decision records](docs/decision-records.md) — ADR/PDR questions and recommendations awaiting owner answers.
 - [Prior-art review](docs/prior-art.md) — findings from `CashSplitter`, `cashsplitter-2`, and `cashsplitter-htmx-sw`.
 - [Agent guide](AGENTS.md) — project constraints and working agreements.
 

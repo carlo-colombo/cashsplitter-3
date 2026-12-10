@@ -161,11 +161,13 @@ Deploy only the generated static artifact, not repository source/test files. Tes
 
 ## 9. Risks and open decisions before coding
 
-- Confirm exact debit/credit sign convention and whether account legs should encode member balances directly or use explicit expense-clearing accounts. Either model must satisfy the invariants above and have worked examples/tests.
-- Decide the UI framework/build command (recommended: retain Deno/TypeScript/Preact from v1 unless implementation needs justify a change).
-- Define import bundle size limits and the user experience for a large/conflicted import.
-- Decide whether exports include audit metadata such as created/recorded timestamps and how deterministic replay orders records when imported from several devices.
-- Define member-removal semantics before exposing removal in UI.
-- Validate browser support for Web Share file sharing; always keep a download fallback.
+The owner decision prompts and recommendations are recorded in [`decision-records.md`](./decision-records.md). All records are proposed and awaiting your answers:
 
-These are planning decisions, not blockers to finishing this documentation-only setup. Resolve them before the relevant code is built.
+- ADR-001: ledger account model and debit/credit sign convention.
+- ADR-002: app/build stack.
+- ADR-003: cross-device record metadata and deterministic replay.
+- PDR-001: import size limit and all-or-nothing versus partial conflict handling.
+- PDR-002: member removal/archive behavior.
+- ADR-004: supported Android browser target for install and share-target receipt.
+
+After you answer, record the accepted options here and align the functional and technical specs before implementation begins.
