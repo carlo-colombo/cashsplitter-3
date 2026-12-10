@@ -200,7 +200,8 @@ function isExpensePostedRecord(value: unknown): value is ExpensePostedRecord {
         (allocation.amount as number) >= 0,
     ) &&
     (((value.allocationMethod === "equal" ||
-      value.allocationMethod === "selected-equal") &&
+      value.allocationMethod === "selected-equal" ||
+      value.allocationMethod === "custom") &&
       value.ratios === undefined) ||
       (value.allocationMethod === "ratio" &&
         Array.isArray(value.ratios) &&
@@ -304,7 +305,8 @@ function isValidExpense(
   for (const allocation of record.allocations) {
     if (
       !memberIds.has(allocation.memberId) ||
-      allocations.has(allocation.memberId)
+      allocations.has(allocation.memberId) ||
+      (record.allocationMethod === "custom" && allocation.amount <= 0)
     ) {
       return false;
     }
@@ -312,17 +314,19 @@ function isValidExpense(
     allocationTotal += BigInt(allocation.amount);
   }
   if (allocationTotal !== BigInt(record.total)) return false;
-  const expectedAllocations =
-    record.allocationMethod === "ratio" && record.ratios
-      ? splitByRatio(record.total, record.ratios)
-      : splitEqual(record.total, [...allocations.keys()]);
-  if (
-    !expectedAllocations.success ||
-    expectedAllocations.value.some(
-      ({ memberId, amount }) => allocations.get(memberId) !== amount,
-    )
-  ) {
-    return false;
+  if (record.allocationMethod !== "custom") {
+    const expectedAllocations =
+      record.allocationMethod === "ratio" && record.ratios
+        ? splitByRatio(record.total, record.ratios)
+        : splitEqual(record.total, [...allocations.keys()]);
+    if (
+      !expectedAllocations.success ||
+      expectedAllocations.value.some(
+        ({ memberId, amount }) => allocations.get(memberId) !== amount,
+      )
+    ) {
+      return false;
+    }
   }
 
   const debitTotals = new Map<string, number>();

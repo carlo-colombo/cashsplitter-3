@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
+  createCustomSplitExpenseRecord,
   createEqualExpenseRecord,
   createRatioExpenseRecord,
   createSelectedEqualExpenseRecord,
@@ -8,6 +9,7 @@ import {
   parseMinorUnits,
   projectExpenseBalances,
   splitByRatio,
+  splitCustom,
   splitEqual,
 } from "../src/domain/expenses";
 import type { GroupSummary } from "../src/domain/groups";
@@ -363,6 +365,111 @@ test("splits the selected group members and rejects empty, duplicate, or foreign
     success: false,
     errors: [expect.stringContaining("this group")],
   });
+});
+
+test("accepts exact custom minor-unit shares and rejects invalid allocations", () => {
+  const input = {
+    description: "Custom dinner",
+    amount: "10.00",
+    date: "2026-03-22",
+    payerId: "member-a",
+  };
+  const factories = {
+    createId: () => "custom-expense",
+    now: () => "2026-03-22T12:00:00.000Z",
+  };
+  const allocations = [
+    { memberId: "member-c", amount: 200 },
+    { memberId: "member-a", amount: 500 },
+    { memberId: "member-b", amount: 300 },
+  ];
+  const expense = createCustomSplitExpenseRecord(
+    { ...input, allocations },
+    group,
+    factories,
+  );
+  expect(expense).toMatchObject({
+    success: true,
+    value: {
+      allocationMethod: "custom",
+      allocations: [
+        { memberId: "member-a", amount: 500 },
+        { memberId: "member-b", amount: 300 },
+        { memberId: "member-c", amount: 200 },
+      ],
+      postings: [
+        { memberId: "member-a", side: "debit", amount: 500 },
+        { memberId: "member-b", side: "debit", amount: 300 },
+        { memberId: "member-c", side: "debit", amount: 200 },
+        { memberId: "member-a", side: "credit", amount: 1000 },
+      ],
+    },
+  });
+  if (expense.success) {
+    expect(
+      projectExpenseBalances([expense.value], group.id, group.members),
+    ).toMatchObject({
+      success: true,
+      value: [
+        { memberId: "member-a", balance: 500 },
+        { memberId: "member-b", balance: -300 },
+        { memberId: "member-c", balance: -200 },
+      ],
+    });
+  }
+
+  expect(
+    createCustomSplitExpenseRecord(
+      {
+        ...input,
+        allocations: [
+          { memberId: "member-a", amount: 500 },
+          { memberId: "member-b", amount: 499 },
+        ],
+      },
+      group,
+      factories,
+    ),
+  ).toMatchObject({
+    success: false,
+    errors: ["Custom shares must total exactly the expense amount."],
+  });
+  for (const invalidAmount of [0, -1, Number.NaN]) {
+    expect(
+      splitCustom(1000, [{ memberId: "member-a", amount: invalidAmount }])
+        .success,
+    ).toBe(false);
+  }
+  expect(splitCustom(1000, []).success).toBe(false);
+  expect(
+    splitCustom(1000, [
+      { memberId: "member-a", amount: 500 },
+      { memberId: "member-a", amount: 500 },
+    ]),
+  ).toMatchObject({
+    success: false,
+    errors: [expect.stringContaining("once")],
+  });
+  expect(
+    createCustomSplitExpenseRecord(
+      {
+        ...input,
+        allocations: [{ memberId: "foreign-member", amount: 1000 }],
+      },
+      group,
+      factories,
+    ),
+  ).toMatchObject({
+    success: false,
+    errors: [expect.stringContaining("this group")],
+  });
+  expect(
+    createCustomSplitExpenseRecord(
+      { ...input, allocations: [] },
+      group,
+      factories,
+    ).success,
+  ).toBe(false);
 });
 
 test("posts partial and full settlements without changing expense events", () => {

@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { IDBFactory } from "fake-indexeddb";
+import { postCustomSplitCommand } from "../src/application/expenses";
 import {
+  createCustomSplitExpenseRecord,
   createEqualExpenseRecord,
   createRatioExpenseRecord,
   createSelectedEqualExpenseRecord,
@@ -210,6 +212,94 @@ test("atomically stores only ratio allocations that match safe integer weights",
       ratios: [{ memberId: selectedIds[0], weight: 0 }],
     }),
   ).rejects.toThrow("Expense allocations and postings must balance.");
+  await expect(repository.listExpenses(groupId)).resolves.toEqual([
+    expense.value,
+  ]);
+});
+
+test("rejects a one-cent custom mismatch without writing and stores exact custom shares", async () => {
+  const databaseFactory = new IDBFactory();
+  const repository = createGroupRepository(databaseFactory);
+  let nextId = 0;
+  const factories = {
+    createId: () => `record-${nextId++}`,
+    now: () => "2026-03-22T12:00:00.000Z",
+  };
+  const groupId = await repository.createGroup(
+    {
+      name: "Custom split",
+      currency: "USD",
+      minorUnitDigits: 2,
+      memberNames: ["Alex", "Blair"],
+    },
+    factories,
+  );
+  const group = (await repository.listGroups())[0];
+  const before = await repository.listAllRecords();
+  const input = {
+    description: "Custom dinner",
+    amount: "10.00",
+    date: "2026-03-22",
+    payerId: group.members[0].id,
+  };
+
+  await expect(
+    postCustomSplitCommand(
+      repository,
+      groupId,
+      {
+        ...input,
+        allocations: [
+          { memberId: group.members[0].id, amount: 500 },
+          { memberId: group.members[1].id, amount: 499 },
+        ],
+      },
+      factories,
+    ),
+  ).resolves.toMatchObject({
+    success: false,
+    errors: ["Custom shares must total exactly the expense amount."],
+  });
+  expect(await repository.listAllRecords()).toEqual(before);
+
+  const expense = createCustomSplitExpenseRecord(
+    {
+      ...input,
+      allocations: [
+        { memberId: group.members[0].id, amount: 700 },
+        { memberId: group.members[1].id, amount: 300 },
+      ],
+    },
+    group,
+    { createId: () => "custom-expense", now: factories.now },
+  );
+  expect(expense.success).toBe(true);
+  if (!expense.success) return;
+  await repository.postExpense(expense.value);
+  await expect(
+    createGroupRepository(databaseFactory).listExpenses(groupId),
+  ).resolves.toEqual([expense.value]);
+
+  const invalidCustom = {
+    ...expense.value,
+    allocations: expense.value.allocations.map((allocation) => ({
+      ...allocation,
+      amount: allocation.memberId === group.members[0].id ? 0 : 1000,
+    })),
+    postings: expense.value.postings
+      .map((posting) =>
+        posting.side === "debit"
+          ? {
+              ...posting,
+              amount: posting.memberId === group.members[0].id ? 1000 : 0,
+            }
+          : posting,
+      )
+      .filter((posting) => posting.side !== "debit" || posting.amount > 0),
+  };
+  await expect(repository.postExpense(invalidCustom)).rejects.toThrow(
+    "Expense allocations and postings must balance.",
+  );
   await expect(repository.listExpenses(groupId)).resolves.toEqual([
     expense.value,
   ]);

@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { IDBFactory } from "fake-indexeddb";
 import { exportGroupBundleCommand } from "../src/application/group-export";
+import { confirmGroupImportCommand } from "../src/application/group-import";
 import {
+  createCustomSplitExpenseRecord,
   createEqualExpenseRecord,
   createRatioExpenseRecord,
   createSelectedEqualExpenseRecord,
@@ -217,6 +219,24 @@ test("exports an IndexedDB group's exact records and expenses for a round trip",
   if (!ratioExpense.success) return;
   await repository.postExpense(ratioExpense.value);
 
+  const customExpense = createCustomSplitExpenseRecord(
+    {
+      description: "Custom lunch",
+      amount: "4.50",
+      date: "2026-03-22",
+      payerId: group.members[0].id,
+      allocations: [
+        { memberId: group.members[0].id, amount: 200 },
+        { memberId: group.members[1].id, amount: 250 },
+      ],
+    },
+    group,
+    factories,
+  );
+  expect(customExpense.success).toBe(true);
+  if (!customExpense.success) return;
+  await repository.postExpense(customExpense.value);
+
   const history = await repository.listLedgerRecords(groupId);
   const settlement = createSettlementRecord(
     {
@@ -265,6 +285,28 @@ test("exports an IndexedDB group's exact records and expenses for a round trip",
       { memberId: group.members[1].id, weight: 1 },
     ]),
   });
+  expect(
+    decoded.value.records.find(
+      (record) =>
+        record.type === "expense-posted" &&
+        record.allocationMethod === "custom",
+    ),
+  ).toMatchObject({
+    allocations: [
+      { memberId: group.members[0].id, amount: 200 },
+      { memberId: group.members[1].id, amount: 250 },
+    ],
+  });
+  const importedRepository = createGroupRepository(new IDBFactory());
+  await expect(
+    confirmGroupImportCommand(
+      importedRepository,
+      serializeGroupBundle(exported.value),
+    ),
+  ).resolves.toMatchObject({ success: true });
+  await expect(
+    importedRepository.listExpenses(groupId),
+  ).resolves.toContainEqual(customExpense.value);
 
   const tampered = JSON.parse(serializeGroupBundle(exported.value)) as {
     records: Array<Record<string, unknown>>;
@@ -278,6 +320,44 @@ test("exports an IndexedDB group's exact records and expenses for a round trip",
   }>;
   ratios[0].weight += 1;
   expect(decodeGroupBundle(JSON.stringify(tampered))).toMatchObject({
+    success: false,
+    errors: [
+      "The bundle contains an expense with invalid group references or ledger amounts.",
+    ],
+  });
+
+  const zeroCustomShare = JSON.parse(serializeGroupBundle(exported.value)) as {
+    records: Array<Record<string, unknown>>;
+  };
+  const customRecord = zeroCustomShare.records.find(
+    (record) => record.allocationMethod === "custom",
+  );
+  if (!customRecord) throw new Error("Custom expense fixture is missing.");
+  const customAllocations = customRecord.allocations as Array<{
+    memberId: string;
+    amount: number;
+  }>;
+  customAllocations[0].amount = 0;
+  customAllocations[1].amount = customRecord.total as number;
+  customRecord.postings = (
+    customRecord.postings as Array<{
+      memberId: string;
+      side: string;
+      amount: number;
+    }>
+  ).filter((posting) => posting.side !== "debit");
+  (
+    customRecord.postings as Array<{
+      memberId: string;
+      side: string;
+      amount: number;
+    }>
+  ).push({
+    memberId: customAllocations[1].memberId,
+    side: "debit",
+    amount: customRecord.total as number,
+  });
+  expect(decodeGroupBundle(JSON.stringify(zeroCustomShare))).toMatchObject({
     success: false,
     errors: [
       "The bundle contains an expense with invalid group references or ledger amounts.",

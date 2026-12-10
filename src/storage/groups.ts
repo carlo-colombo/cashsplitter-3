@@ -125,7 +125,8 @@ function hasBalancedExpense(record: ExpensePostedRecord): boolean {
     record.payer.amount !== record.total ||
     (record.allocationMethod !== "equal" &&
       record.allocationMethod !== "selected-equal" &&
-      record.allocationMethod !== "ratio") ||
+      record.allocationMethod !== "ratio" &&
+      record.allocationMethod !== "custom") ||
     !Array.isArray(record.allocations) ||
     !Array.isArray(record.postings)
   ) {
@@ -159,7 +160,8 @@ function hasBalancedExpense(record: ExpensePostedRecord): boolean {
       !allocation?.memberId ||
       allocationIds.has(allocation.memberId) ||
       !Number.isSafeInteger(allocation.amount) ||
-      allocation.amount < 0
+      allocation.amount < 0 ||
+      (record.allocationMethod === "custom" && allocation.amount === 0)
     ) {
       return false;
     }

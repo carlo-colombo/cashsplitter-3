@@ -60,7 +60,7 @@ test("registers scoped schemas and safety hints through the injected registrar",
   expect(settled).toBe(false);
   finishRegistration();
   expect(await registration).toBe(true);
-  expect(await readiness[0]).toHaveLength(15);
+  expect(await readiness[0]).toHaveLength(16);
   expect(registrations.map(({ tool }) => tool.name)).toEqual([
     "list_groups",
     "create_group",
@@ -68,6 +68,7 @@ test("registers scoped schemas and safety hints through the injected registrar",
     "post_equal_expense",
     "post_selected_equal_split",
     "post_ratio_split",
+    "post_custom_split",
     "record_settlement",
     "preview_group_import",
     "confirm_group_import",
@@ -106,6 +107,9 @@ test("registers scoped schemas and safety hints through the injected registrar",
     consequentialHint: true,
   });
   expect(tools.get("post_ratio_split")?.annotations).toEqual({
+    consequentialHint: true,
+  });
+  expect(tools.get("post_custom_split")?.annotations).toEqual({
     consequentialHint: true,
   });
   expect(tools.get("record_settlement")?.annotations).toEqual({
@@ -219,6 +223,39 @@ test("registers scoped schemas and safety hints through the injected registrar",
       },
     },
     required: ["groupId", "description", "amount", "date", "payerId", "ratios"],
+    additionalProperties: false,
+  });
+  expect(tools.get("post_custom_split")?.outputSchema).toMatchObject({
+    properties: {
+      status: { type: "string", enum: ["posted", "cancelled"] },
+    },
+    required: ["status"],
+    additionalProperties: false,
+  });
+  expect(tools.get("post_custom_split")?.inputSchema).toMatchObject({
+    properties: {
+      allocations: {
+        type: "array",
+        minItems: 1,
+        items: {
+          type: "object",
+          properties: {
+            memberId: { type: "string", minLength: 1 },
+            amount: { type: "integer", minimum: 1 },
+          },
+          required: ["memberId", "amount"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: [
+      "groupId",
+      "description",
+      "amount",
+      "date",
+      "payerId",
+      "allocations",
+    ],
     additionalProperties: false,
   });
   expect(tools.get("record_settlement")?.inputSchema).toMatchObject({
@@ -458,6 +495,78 @@ test("validates inputs, enforces group IDs, and cancels writes without changing 
       ?.execute({}, { signal: new AbortController().signal }),
   ).resolves.toEqual({ status: "cancelled" });
   expect(setup.updateCalls).toEqual([]);
+});
+
+test("validates and confirms exact custom shares through the shared posting command", async () => {
+  const setup = makeDependencies();
+  setup.confirmAnswers.push(false, true);
+  const registrar = collectTools();
+  await registerWebMcpTools(registrar.registrar, setup.dependencies);
+  const invoke = async (input: Record<string, unknown>) =>
+    registrar.tools.get("post_custom_split")?.execute(input, {
+      signal: new AbortController().signal,
+    });
+  const base = {
+    groupId: "group-1",
+    description: "Custom dinner",
+    amount: "10.00",
+    date: "2026-03-22",
+    payerId: "member-1",
+  };
+
+  await expect(
+    invoke({ ...base, allocations: [{ memberId: "member-1", amount: 999 }] }),
+  ).rejects.toThrow("Custom shares must total exactly");
+  await expect(
+    invoke({
+      ...base,
+      groupId: "outside-group",
+      allocations: [{ memberId: "member-1", amount: 1000 }],
+    }),
+  ).rejects.toThrow("Choose a saved group");
+  await expect(
+    invoke({
+      ...base,
+      allocations: [{ memberId: "outside-group-member", amount: 1000 }],
+    }),
+  ).rejects.toThrow("this group");
+  await expect(
+    invoke({
+      ...base,
+      allocations: [
+        { memberId: "member-1", amount: 500 },
+        { memberId: "member-1", amount: 500 },
+      ],
+    }),
+  ).rejects.toThrow("only once");
+  expect(setup.confirmations).toEqual([]);
+  expect(setup.writes).toEqual([]);
+  expect(setup.expenses).toEqual([]);
+
+  const valid = {
+    ...base,
+    allocations: [{ memberId: "member-1", amount: 1000 }],
+  };
+  await expect(invoke(valid)).resolves.toEqual({ status: "cancelled" });
+  expect(setup.confirmations).toEqual([
+    "Post “Custom dinner” to “Weekend” on 2026-03-22 for €10.00. Paid by Alex. Custom shares: Alex: €10.00.",
+  ]);
+  expect(setup.writes).toEqual([]);
+  expect(setup.expenses).toEqual([]);
+
+  await expect(invoke(valid)).resolves.toMatchObject({ status: "posted" });
+  expect(setup.expenses).toMatchObject([
+    {
+      allocationMethod: "custom",
+      allocations: [{ memberId: "member-1", amount: 1000 }],
+      postings: [
+        { memberId: "member-1", side: "debit", amount: 1000 },
+        { memberId: "member-1", side: "credit", amount: 1000 },
+      ],
+    },
+  ]);
+  expect(setup.writes).toEqual(["expense:group-1"]);
+  expect(setup.confirmations).toHaveLength(2);
 });
 
 test("requires visible confirmation before posting a settlement tool write", async () => {
@@ -898,13 +1007,18 @@ test("keeps the manual group flow usable when document.modelContext is absent", 
     page.getByRole("region", { name: "People" }).getByRole("listitem"),
   ).toHaveCount(2);
 
-  await page.getByLabel("Description").fill("Dinner");
+  await page.getByLabel("Description").fill("Custom dinner");
   await page.getByLabel("Amount (EUR)").fill("10.00");
+  await page.getByLabel("Split method").selectOption("custom");
   await page.getByLabel("Paid by").selectOption({ label: "Alex" });
+  await page.getByLabel("Alex share (EUR)").fill("7.00");
+  await page.getByLabel("Sam share (EUR)").fill("3.00");
   await page.getByRole("button", { name: "Post expense" }).click();
-  await page.getByLabel("Debtor").selectOption({
-    label: "Sam owes €5.00",
-  });
+  await expect(
+    page
+      .getByRole("region", { name: "Ledger history" })
+      .getByText("Custom dinner"),
+  ).toBeVisible();
   await page.getByLabel("Creditor").selectOption({ label: "Alex" });
   await page.getByLabel("Settlement amount (EUR)").fill("1.00");
   await page.getByRole("button", { name: "Post settlement" }).click();
@@ -952,6 +1066,7 @@ test("smoke-tests tool registration when the browser supports WebMCP", async ({
         "post_equal_expense",
         "post_selected_equal_split",
         "post_ratio_split",
+        "post_custom_split",
         "record_settlement",
         "preview_group_import",
         "confirm_group_import",

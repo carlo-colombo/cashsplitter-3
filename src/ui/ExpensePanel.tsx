@@ -1,18 +1,25 @@
 import { useState } from "preact/hooks";
 import {
+  postCustomSplitCommand,
   postRatioSplitCommand,
   postSelectedEqualSplitCommand,
 } from "../application/expenses";
 import { postSettlementCommand } from "../application/settlements";
 import {
+  type ExpenseAllocation,
   formatMinorUnits,
   type LedgerRecord,
   parseMinorUnits,
   projectExpenseBalances,
   splitByRatio,
+  splitCustom,
   splitEqual,
 } from "../domain/expenses";
-import type { GroupSummary, RecordFactories } from "../domain/groups";
+import type {
+  GroupSummary,
+  RecordFactories,
+  Validation,
+} from "../domain/groups";
 import type { GroupRepository } from "../storage/groups";
 
 export function ExpensePanel({
@@ -28,8 +35,13 @@ export function ExpensePanel({
 }) {
   const [amount, setAmount] = useState("");
   const [beneficiaryIds, setBeneficiaryIds] = useState<string[] | null>(null);
-  const [splitMethod, setSplitMethod] = useState<"equal" | "ratio">("equal");
+  const [splitMethod, setSplitMethod] = useState<"equal" | "ratio" | "custom">(
+    "equal",
+  );
   const [ratioWeights, setRatioWeights] = useState<Record<string, string>>({});
+  const [customAmounts, setCustomAmounts] = useState<Record<string, string>>(
+    {},
+  );
   const [errors, setErrors] = useState<string[]>([]);
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -45,6 +57,11 @@ export function ExpensePanel({
     : null;
   const selectedBeneficiaryIds =
     beneficiaryIds ?? group.members.map(({ id }) => id);
+  const customAllocations = customAllocationsFor(
+    selectedBeneficiaryIds,
+    customAmounts,
+    group.minorUnitDigits,
+  );
   const preview =
     parsedAmount?.success === true
       ? splitMethod === "ratio"
@@ -55,7 +72,11 @@ export function ExpensePanel({
               weight: Number(ratioWeights[memberId] ?? "1"),
             })),
           )
-        : splitEqual(parsedAmount.value, selectedBeneficiaryIds)
+        : splitMethod === "custom"
+          ? customAllocations.success
+            ? splitCustom(parsedAmount.value, customAllocations.value)
+            : customAllocations
+          : splitEqual(parsedAmount.value, selectedBeneficiaryIds)
       : null;
   const ratioByMember = new Map(
     selectedBeneficiaryIds.map((memberId) => [
@@ -109,25 +130,44 @@ export function ExpensePanel({
       };
       const selectedIds = formData.getAll("beneficiaryIds").map(String);
       const result =
-        splitMethod === "ratio"
-          ? await postRatioSplitCommand(
+        splitMethod === "custom"
+          ? await postCustomSplitCommand(
               repository,
               group.id,
               {
                 ...expense,
-                ratios: selectedIds.map((memberId) => ({
-                  memberId,
-                  weight: Number(formData.get(`ratioWeight-${memberId}`)),
-                })),
+                allocations: selectedIds.map((memberId) => {
+                  const parsed = parseMinorUnits(
+                    String(formData.get(`customAmount-${memberId}`) ?? ""),
+                    group.minorUnitDigits,
+                  );
+                  return {
+                    memberId,
+                    amount: parsed.success ? parsed.value : Number.NaN,
+                  };
+                }),
               },
               newRecordFactories(),
             )
-          : await postSelectedEqualSplitCommand(
-              repository,
-              group.id,
-              { ...expense, beneficiaryIds: selectedIds },
-              newRecordFactories(),
-            );
+          : splitMethod === "ratio"
+            ? await postRatioSplitCommand(
+                repository,
+                group.id,
+                {
+                  ...expense,
+                  ratios: selectedIds.map((memberId) => ({
+                    memberId,
+                    weight: Number(formData.get(`ratioWeight-${memberId}`)),
+                  })),
+                },
+                newRecordFactories(),
+              )
+            : await postSelectedEqualSplitCommand(
+                repository,
+                group.id,
+                { ...expense, beneficiaryIds: selectedIds },
+                newRecordFactories(),
+              );
       if (!result.success) {
         setErrors(result.errors);
         return;
@@ -139,6 +179,7 @@ export function ExpensePanel({
       setBeneficiaryIds(null);
       setSplitMethod("equal");
       setRatioWeights({});
+      setCustomAmounts({});
     } catch (error) {
       setSaveError(errorMessage(error, "Could not save this expense."));
     } finally {
@@ -241,11 +282,14 @@ export function ExpensePanel({
             id="expense-split-method"
             value={splitMethod}
             onChange={(event) =>
-              setSplitMethod(event.currentTarget.value as "equal" | "ratio")
+              setSplitMethod(
+                event.currentTarget.value as "equal" | "ratio" | "custom",
+              )
             }
           >
             <option value="equal">Equal shares</option>
             <option value="ratio">Ratio shares</option>
+            <option value="custom">Custom amounts</option>
           </select>
           <label for="expense-payer">Paid by</label>
           <select
@@ -277,8 +321,40 @@ export function ExpensePanel({
               </label>
             ))}
           </fieldset>
+          {splitMethod === "custom" && (
+            <fieldset class="allocation-options">
+              <legend>Exact amount per person ({group.currency})</legend>
+              <p id="custom-share-help" class="form-help">
+                Enter a positive amount for each person with up to{" "}
+                {group.minorUnitDigits} decimal places. Shares must total the
+                expense amount exactly.
+              </p>
+              {selectedBeneficiaryIds.map((memberId) => (
+                <label key={memberId} for={`custom-amount-${memberId}`}>
+                  {names.get(memberId)} share ({group.currency})
+                  <input
+                    id={`custom-amount-${memberId}`}
+                    name={`customAmount-${memberId}`}
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    maxLength={24}
+                    aria-describedby="custom-share-help"
+                    value={customAmounts[memberId] ?? ""}
+                    required
+                    onInput={(event) =>
+                      setCustomAmounts((current) => ({
+                        ...current,
+                        [memberId]: event.currentTarget.value,
+                      }))
+                    }
+                  />
+                </label>
+              ))}
+            </fieldset>
+          )}
           {splitMethod === "ratio" && (
-            <fieldset class="ratio-options">
+            <fieldset class="allocation-options">
               <legend>Ratio per person</legend>
               <p id="ratio-weight-help" class="form-help">
                 Enter a positive whole number for each selected person, such as
@@ -313,7 +389,9 @@ export function ExpensePanel({
             <h4 id="share-preview-title">
               {splitMethod === "ratio"
                 ? "Ratio-share preview"
-                : "Equal-share preview"}
+                : splitMethod === "custom"
+                  ? "Custom-share preview"
+                  : "Equal-share preview"}
             </h4>
             {preview?.success ? (
               <ul>
@@ -509,6 +587,20 @@ function ValidationMessages({ messages }: { messages: string[] }) {
       ))}
     </ul>
   );
+}
+
+function customAllocationsFor(
+  memberIds: readonly string[],
+  amounts: Readonly<Record<string, string>>,
+  minorUnitDigits: number,
+): Validation<ExpenseAllocation[]> {
+  const allocations: ExpenseAllocation[] = [];
+  for (const memberId of memberIds) {
+    const parsed = parseMinorUnits(amounts[memberId] ?? "", minorUnitDigits);
+    if (!parsed.success) return { success: false, errors: parsed.errors };
+    allocations.push({ memberId, amount: parsed.value });
+  }
+  return { success: true, value: allocations };
 }
 
 function newRecordFactories(): RecordFactories {

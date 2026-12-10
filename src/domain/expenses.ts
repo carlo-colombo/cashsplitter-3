@@ -29,7 +29,7 @@ export type ExpensePostedRecord = {
   minorUnitDigits: number;
   payer: { memberId: string; amount: number };
   allocations: ExpenseAllocation[];
-  allocationMethod: "equal" | "selected-equal" | "ratio";
+  allocationMethod: "equal" | "selected-equal" | "ratio" | "custom";
   ratios?: ExpenseRatio[];
   postings: ExpensePosting[];
 };
@@ -69,6 +69,10 @@ export type SelectedEqualExpenseInput = EqualExpenseInput & {
 
 export type RatioExpenseInput = EqualExpenseInput & {
   ratios: readonly ExpenseRatio[];
+};
+
+export type CustomExpenseInput = EqualExpenseInput & {
+  allocations: readonly ExpenseAllocation[];
 };
 
 export type ExpenseBalance = { memberId: string; balance: number };
@@ -253,6 +257,100 @@ export function createSelectedEqualExpenseRecord(
     input.beneficiaryIds,
     "selected-equal",
     (total, memberIds) => splitEqual(total, memberIds),
+  );
+}
+
+export function splitCustom(
+  total: number,
+  allocations: readonly ExpenseAllocation[],
+): Validation<ExpenseAllocation[]> {
+  if (!Number.isSafeInteger(total) || total <= 0) {
+    return {
+      success: false,
+      errors: ["Expense total must be a positive safe integer."],
+    };
+  }
+  if (
+    !Array.isArray(allocations) ||
+    allocations.length === 0 ||
+    allocations.some(
+      (allocation) =>
+        !allocation ||
+        typeof allocation.memberId !== "string" ||
+        !allocation.memberId.trim() ||
+        !Number.isSafeInteger(allocation.amount) ||
+        allocation.amount <= 0,
+    )
+  ) {
+    return {
+      success: false,
+      errors: ["Enter a positive amount for each person sharing the expense."],
+    };
+  }
+  if (
+    new Set(allocations.map(({ memberId }) => memberId)).size !==
+    allocations.length
+  ) {
+    return {
+      success: false,
+      errors: ["Choose each person sharing the expense only once."],
+    };
+  }
+  const allocated = allocations.reduce(
+    (sum, { amount }) => sum + BigInt(amount),
+    0n,
+  );
+  if (allocated !== BigInt(total)) {
+    return {
+      success: false,
+      errors: ["Custom shares must total exactly the expense amount."],
+    };
+  }
+  return {
+    success: true,
+    value: [...allocations].sort((left, right) =>
+      compareIds(left.memberId, right.memberId),
+    ),
+  };
+}
+
+export function createCustomSplitExpenseRecord(
+  input: CustomExpenseInput,
+  group: GroupSummary,
+  factories: { createId: () => string; now: () => string },
+): Validation<ExpensePostedRecord> {
+  if (
+    !Array.isArray(input.allocations) ||
+    input.allocations.some(
+      (allocation) => !allocation || typeof allocation.memberId !== "string",
+    )
+  ) {
+    return {
+      success: false,
+      errors: ["Enter an amount for each person sharing the expense."],
+    };
+  }
+  if (
+    input.allocations.some(
+      ({ memberId }) => !group.members.some((member) => member.id === memberId),
+    )
+  ) {
+    return {
+      success: false,
+      errors: ["Choose people from this group to share the expense."],
+    };
+  }
+  const allocations = input.allocations.map(({ memberId, amount }) => ({
+    memberId,
+    amount,
+  }));
+  return createExpenseRecord(
+    input,
+    group,
+    factories,
+    allocations.map(({ memberId }) => memberId),
+    "custom",
+    (total) => splitCustom(total, allocations),
   );
 }
 

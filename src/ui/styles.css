@@ -237,12 +237,12 @@ h1 {
 }
 
 .beneficiary-options legend,
-.ratio-options legend {
+.allocation-options legend {
   padding: 0;
   font-weight: 650;
 }
 
-.ratio-options {
+.allocation-options {
   display: grid;
   gap: 0.25rem;
   margin: 0;

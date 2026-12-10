@@ -1,5 +1,7 @@
 import {
+  type CustomExpenseInput,
   type EqualExpenseInput,
+  type ExpenseAllocation,
   type ExpensePostedRecord,
   type ExpenseRatio,
   formatMinorUnits,
@@ -20,6 +22,7 @@ import type {
 import { serializeGroupBundle } from "../share/group-bundle";
 import type { GroupRepository } from "../storage/groups";
 import {
+  postCustomSplitCommand,
   postEqualExpenseCommand,
   postRatioSplitCommand,
   postSelectedEqualSplitCommand,
@@ -493,6 +496,69 @@ function createWebMcpTools(dependencies: WebMcpDependencies): Tool[] {
   });
 
   register({
+    name: "post_custom_split",
+    title: "Post a custom-split expense",
+    description:
+      "Post an expense using exact positive per-person amounts in minor currency units after showing the exact shares for confirmation.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        groupId: { type: "string", minLength: 1 },
+        description: { type: "string", minLength: 1 },
+        amount: { type: "string", pattern: "^[0-9]+([.][0-9]+)?$" },
+        date: { type: "string", format: "date" },
+        payerId: { type: "string", minLength: 1 },
+        allocations: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              memberId: { type: "string", minLength: 1 },
+              amount: { type: "integer", minimum: 1 },
+            },
+            required: ["memberId", "amount"],
+            additionalProperties: false,
+          },
+          minItems: 1,
+        },
+      },
+      required: [
+        "groupId",
+        "description",
+        "amount",
+        "date",
+        "payerId",
+        "allocations",
+      ],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["posted", "cancelled"] },
+        recordId: { type: "string" },
+      },
+      required: ["status"],
+      additionalProperties: false,
+    },
+    annotations: { consequentialHint: true },
+    execute: async (input) => {
+      const { groupId, ...expense } = parseCustomExpenseInput(input);
+      const result = await postCustomSplitCommand(
+        dependencies.repository,
+        groupId,
+        expense,
+        dependencies.factories(),
+        (record, group) =>
+          dependencies.confirm(expenseConfirmation(record, group)),
+      );
+      if (!result.success) throw new Error(result.errors.join(" "));
+      if ("cancelled" in result) return { status: "cancelled" };
+      return { status: "posted", recordId: result.value };
+    },
+  });
+
+  register({
     name: "record_settlement",
     title: "Record a settlement",
     description:
@@ -849,6 +915,31 @@ function parseSelectedExpenseInput(
   return { ...expense, beneficiaryIds: input.beneficiaryIds };
 }
 
+function parseCustomExpenseInput(
+  input: Record<string, unknown>,
+): CustomExpenseInput & { groupId: string } {
+  const expense = parseExpenseInput(input);
+  if (
+    !Array.isArray(input.allocations) ||
+    !input.allocations.every(isCustomAllocationInput)
+  ) {
+    throw new Error("Provide positive minor-unit amounts for group members.");
+  }
+  return { ...expense, allocations: input.allocations };
+}
+
+function isCustomAllocationInput(value: unknown): value is ExpenseAllocation {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    "memberId" in value &&
+    typeof value.memberId === "string" &&
+    "amount" in value &&
+    typeof value.amount === "number"
+  );
+}
+
 function parseSettlementInput(
   input: Record<string, unknown>,
 ): SettlementInput & { groupId: string } {
@@ -913,7 +1004,11 @@ function expenseConfirmation(
     )
     .join(", ");
   const splitLabel =
-    record.allocationMethod === "ratio" ? "Ratio shares" : "Equal shares";
+    record.allocationMethod === "ratio"
+      ? "Ratio shares"
+      : record.allocationMethod === "custom"
+        ? "Custom shares"
+        : "Equal shares";
   return `Post “${record.description}” to “${group.name}” on ${record.date} for ${formatMinorUnits(record.total, record.minorUnitDigits, record.currency)}. Paid by ${names.get(record.payer.memberId)}. ${splitLabel}: ${shares}.`;
 }
 

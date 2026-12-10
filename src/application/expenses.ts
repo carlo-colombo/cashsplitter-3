@@ -1,4 +1,6 @@
 import {
+  type CustomExpenseInput,
+  createCustomSplitExpenseRecord,
   createEqualExpenseRecord,
   createRatioExpenseRecord,
   createSelectedEqualExpenseRecord,
@@ -58,6 +60,30 @@ export async function postRatioSplitCommand(
   }
 
   const validation = createRatioExpenseRecord(input, group, factories);
+  if (!validation.success) return validation;
+  if (confirm && !confirm(validation.value, group)) {
+    return { success: true, cancelled: true };
+  }
+
+  await repository.postExpense(validation.value);
+  return { success: true, value: validation.value.id };
+}
+
+export async function postCustomSplitCommand(
+  repository: GroupRepository,
+  groupId: string,
+  input: CustomExpenseInput,
+  factories: RecordFactories,
+  confirm?: (record: ExpensePostedRecord, group: GroupSummary) => boolean,
+): Promise<CommandResult<string>> {
+  const group = (await repository.listGroups()).find(
+    (candidate) => candidate.id === groupId,
+  );
+  if (!group) {
+    return { success: false, errors: ["Choose a saved group."] };
+  }
+
+  const validation = createCustomSplitExpenseRecord(input, group, factories);
   if (!validation.success) return validation;
   if (confirm && !confirm(validation.value, group)) {
     return { success: true, cancelled: true };
