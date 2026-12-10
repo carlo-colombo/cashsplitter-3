@@ -38,6 +38,36 @@ test("creates a group, adds a person, then reloads and opens the saved group", a
   );
 });
 
+test("defaults new groups to EUR while preserving explicitly selected currencies", async ({
+  page,
+}) => {
+  await page.goto("./");
+  const currency = page.getByLabel("Currency code (ISO 4217)");
+  await expect(currency).toHaveValue("EUR");
+
+  await page.getByLabel("Group name").fill("USD group");
+  await currency.fill("USD");
+  await page.getByLabel("People, one name per line").fill("Alex");
+  await page.getByRole("button", { name: "Create group" }).click();
+  await expect(page.getByText("Currency: USD")).toBeVisible();
+
+  await page.getByRole("button", { name: "Back to groups" }).click();
+  await expect(currency).toHaveValue("EUR");
+  await page.getByLabel("Group name").fill("EUR group");
+  await page.getByLabel("People, one name per line").fill("Sam");
+  await page.getByRole("button", { name: "Create group" }).click();
+  await expect(page.getByText("Currency: EUR")).toBeVisible();
+
+  await page.getByRole("button", { name: "Back to groups" }).click();
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Open USD group" }),
+  ).toContainText("USD · 1 person");
+  await expect(
+    page.getByRole("button", { name: "Open EUR group" }),
+  ).toContainText("EUR · 1 person");
+});
+
 test("creates and reopens a group offline after the shell service worker is ready", async ({
   page,
   context,

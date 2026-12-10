@@ -216,7 +216,7 @@ export function App({ repository }: { repository: GroupRepository }) {
                   inputMode="text"
                   autoCapitalize="characters"
                   maxLength={3}
-                  defaultValue="USD"
+                  defaultValue="EUR"
                   required
                 />
                 <label for="group-members">People, one name per line</label>
