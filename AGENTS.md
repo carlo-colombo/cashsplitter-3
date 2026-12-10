@@ -1,0 +1,29 @@
+# CashSplitter 3 — Agent Guide
+
+## Project status
+
+This repository is currently **documentation and planning only**. Do not create the PWA, application code, CI workflows, or deploy configuration until the user explicitly asks to begin implementation. Keep planning changes in `docs/` and keep this file current when project rules change.
+
+## Product constraints
+
+- CashSplitter is a private, local-first expense ledger for trusted groups; it is not a payment processor or a cloud-sync service.
+- A group's members, expenses, ledger postings, balances, and imported records must remain scoped to that group. Never permit a posting that references a person outside its group.
+- Financial history is append-only. Correct mistakes with reversing/corrective entries; do not mutate or erase posted financial records.
+- Represent money as integer minor units (for example, cents). Every journal transaction must balance debits and credits exactly.
+- Treat imported bundles as untrusted input. Validate schema, group identity, member references, amount bounds, duplicate IDs, and balanced postings before writing anything.
+- A preview is mandatory before merging an imported bundle into an existing group. Preview must not modify storage.
+- No account system or server-side trust is assumed. Exported group files contain private names and financial data; hashes detect accidental mismatch, not malicious tampering or authorship.
+- Mobile-first, accessible operation and useful core behavior without a network connection are requirements, not later polish.
+
+## Working agreements
+
+1. Read the relevant docs and existing code before changing a feature.
+2. Keep changes small and focused; do not add options or abstractions without a product need.
+3. For implementation work, add tests with business logic first. Test money arithmetic, invariants, import/merge edge cases, offline behavior, and mobile interaction.
+4. Run the relevant tests and build before committing. Do not claim checks passed unless they were run.
+5. Commit and push completed, coherent changes continuously as requested by the project owner. Check `git status` first; never include unrelated files or secrets.
+6. Do not modify the earlier CashSplitter repositories as part of this project unless explicitly asked.
+
+## Planned validation bar
+
+The eventual CI must test pull requests and pushes to `main`, build the static PWA, and deploy to GitHub Pages only after checks pass. The functional acceptance criteria and proposed design are in `docs/functional-spec.md` and `docs/technical-design.md`; `docs/prior-art.md` records evidence and lessons from earlier versions.

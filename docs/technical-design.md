@@ -1,0 +1,147 @@
+# CashSplitter 3 — Proposed technical design
+
+**Status:** planning recommendation only. This describes a path for implementation; it is not application code or a final stack lock.
+
+## 1. Design goals
+
+Keep the deployable app static and local-first, reuse the useful TypeScript/domain separation from the original CashSplitter, and avoid the large all-in-one service-worker runtime explored in later prototypes. The domain layer should be testable without a browser. The service worker should provide app-shell caching, not act as an API server or accounting engine.
+
+## 2. Proposed architecture
+
+```text
+Mobile-first PWA UI
+       │ commands / queries
+       ▼
+Group-scoped domain functions ─── pure split, validation, journal, merge logic
+       │                              │
+       ▼                              └── unit tests / invariant tests
+IndexedDB repository (append-only records + schema version)
+       │
+Service worker (static shell/assets only; versioned cache)
+       │
+Static GitHub Pages deployment
+```
+
+Recommended project shape:
+
+```text
+src/
+  domain/       groups, split allocation, ledger, balance projection, import validation
+  storage/      IndexedDB schema, append/read operations, migrations
+  share/        versioned export/import bundle codec and preview/merge planning
+  ui/           screens, forms, accessible components
+  app/          routing and app composition
+static/         HTML shell, manifest, icons, locally bundled assets
+ tests/         domain tests, storage/import tests, browser end-to-end tests
+ docs/          product and technical decisions
+```
+
+A small TypeScript SPA is the best fit with the existing Deno + Preact project and its separation of model, routes, storage, and tests. Hash-based routes are compatible with GitHub Pages project paths. Keep the final choice open until implementation starts; do not adopt HTMX/service-worker-as-server just because a prototype used it.
+
+## 3. Domain and ledger model
+
+### Group scope
+
+Every record has a `groupId`. Member IDs are stable opaque IDs scoped to a group. A domain command takes the group context and validates that all referenced payer, beneficiary, debtor, and creditor IDs are current members of that same group. Do not model people as global users shared among groups; that caused unnecessary coupling in an earlier prototype and is not required by the product.
+
+A group uses one currency initially. Keep currency metadata on the group and all monetary amounts in integer minor units. Currency conversion and mixed-currency accounting are out of scope.
+
+### Append-only records
+
+Represent group setup and financial activity as immutable, uniquely identified records/events. A financial record includes a stable ID, group ID, event type, schema version, recorded timestamp, and canonical payload. Timestamps are for display/audit, not deduplication or trusted ordering. Stable IDs are generated with the platform crypto UUID API; imported IDs are preserved.
+
+Suggested financial record types:
+
+- `ExpensePosted`: description/date, payer contributions, split method/allocations, and balanced journal postings.
+- `SettlementPosted`: payer/debtor, recipient/creditor, amount, and balanced postings.
+- `TransactionReversed`: reference to the original record and inverse postings; optional replacement is a separate new expense/settlement.
+
+Group creation and member addition are also append-only records. A later member removal must not remove historical records or account references.
+
+### Double-entry rule
+
+Each financial event is committed with its journal postings atomically. Use explicit debit/credit legs against member ledger accounts (or a precisely documented equivalent). For an expense, debits represent beneficiaries' shares and credits represent payers' contributions; the sums must match the expense total. For a settlement, post equal-and-opposite legs to the two members. Enforce:
+
+```text
+sum(debits) == sum(credits)
+all amounts are safe non-negative integers
+all account member IDs belong to the event's group
+```
+
+Derive each member's net position from the journal, with one documented sign convention. Verify that group member net positions sum to zero. Do not persist a second independently mutable balance source.
+
+### Corrections
+
+Never edit or delete committed journal legs. A reversal appends the exact inverse of the referenced transaction, once only; a replacement is a separate balanced transaction. UI views may present the original and correction together while preserving the audit trail.
+
+## 4. Split calculation rules
+
+Make allocation a pure domain function. Inputs are integer minor units, stable member IDs, and a strategy. It returns allocations that sum exactly to the total or a validation error. Equal splitting distributes remainder units in a deterministic order (stable member ID order is recommended). Ratio splitting uses integer weights and a deterministic remainder rule. Custom amounts must exactly equal the total; do not silently adjust the last beneficiary to hide invalid form data. Multiple payer contributions must also sum exactly to the expense total.
+
+## 5. Local persistence and offline behavior
+
+- Use IndexedDB for the append-only event/journal store; keep the storage adapter small and separate from domain rules.
+- Write an event and all its postings as one database transaction. For import, validate the entire proposed batch and write the accepted records atomically.
+- Use explicit database schema versions and tested migrations. If projections are added for performance, they are disposable/rebuildable from the immutable log.
+- Cache only the static shell and locally bundled runtime dependencies in a versioned service-worker cache. Do not put mutable financial data in Cache Storage.
+- Make first-load network requirements explicit. Test initial install, then offline reload and core actions. Avoid CDN dependencies for essential UI or logic.
+- Use hash routes or another GitHub Pages-safe route strategy; configure the correct `/cashsplitter-3/` base path in manifest, service-worker registration, and assets.
+
+## 6. Portable share format and merge
+
+Use a JSON bundle with an explicit media/type marker and schema version, e.g.:
+
+```json
+{
+  "format": "cashsplitter.group",
+  "version": 1,
+  "groupId": "...",
+  "exportedAt": "...",
+  "group": { "name": "...", "currency": "..." },
+  "records": []
+}
+```
+
+The actual payload schema must be defined and validated during implementation. Do not rely on serialized object key order for identity. Canonicalize records before comparing content or use a well-defined content digest in addition to the stable record ID.
+
+Import flow:
+
+1. Parse with size/shape limits and validate format, schema, group ID, record IDs, member references, integer amounts, and balanced postings.
+2. Compare with local records for that group. Identical ID+content records are duplicates; missing records are candidates to append; same ID with different content or invalid dependency/order is a blocking conflict.
+3. Display counts and relevant conflict details without changing IndexedDB.
+4. On explicit confirmation, append the validated additions in one IndexedDB transaction. Cancel or any validation failure leaves storage unchanged.
+
+Use `navigator.share({ files })` when file sharing is supported and the platform accepts the file; feature-detect the API and `canShare`. Otherwise offer a downloaded bundle. Import uses a file input. Do not put sensitive expense data into a public URL. Imported files are untrusted: escaping at UI boundaries and strict validation are mandatory.
+
+## 7. Test strategy
+
+- **Domain unit tests:** split methods, rounding/remainder, multiple payers, group membership boundaries, debit/credit equality, zero-sum balances, reversals, duplicate IDs, and malformed events.
+- **Storage tests:** IndexedDB writes, transaction atomicity, database upgrades, append-only guarantees, and replay/projection reconstruction.
+- **Import/merge tests:** new group import, same-group additions, idempotent repeat import, identical duplicate records, conflicting IDs, invalid/unsupported bundles, and cancel/no-write behavior.
+- **Browser end-to-end tests:** group/member/expense flows, preview and confirm/cancel import, narrow viewport, reload persistence, offline after install, and GitHub Pages base path.
+- **Accessibility checks:** keyboard navigation, labels, focus, validation feedback, and accessible import/share dialogs.
+
+Use the smallest test layer that catches a regression; keep ledger, import, and money invariants extensively unit-tested. A passing browser happy path alone is insufficient for financial correctness.
+
+## 8. CI and continuous delivery
+
+A GitHub Actions workflow should:
+
+1. Run on pull requests and pushes to `main`.
+2. Install the pinned toolchain/dependencies reproducibly.
+3. Run formatting/lint checks, all unit/integration tests, and a production build on every pull request.
+4. Deploy the build artifact to GitHub Pages only from `main` and only after tests/build pass.
+5. Run a small post-deploy smoke check when practical; keep PR checks independent from deployment.
+
+Deploy only the generated static artifact, not repository source/test files. Test the project-site base URL (`https://<owner>.github.io/cashsplitter-3/`) and service-worker scope. Keep dependency versions pinned and workflow permissions minimal.
+
+## 9. Risks and open decisions before coding
+
+- Confirm exact debit/credit sign convention and whether account legs should encode member balances directly or use explicit expense-clearing accounts. Either model must satisfy the invariants above and have worked examples/tests.
+- Decide the UI framework/build command (recommended: retain Deno/TypeScript/Preact from v1 unless implementation needs justify a change).
+- Define import bundle size limits and the user experience for a large/conflicted import.
+- Decide whether exports include audit metadata such as created/recorded timestamps and how deterministic replay orders records when imported from several devices.
+- Define member-removal semantics before exposing removal in UI.
+- Validate browser support for Web Share file sharing; always keep a download fallback.
+
+These are planning decisions, not blockers to finishing this documentation-only setup. Resolve them before the relevant code is built.
