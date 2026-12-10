@@ -61,6 +61,7 @@ Validation rejects zero/negative totals, empty payers or beneficiaries, non-fini
 
 ## 7. Mobile-first usability and accessibility
 
+- Use a light notebook-paper theme: very light warm yellow/off-white page, subtle light purple/blue horizontal ruled lines, and a flat modern interface. Do not use skeuomorphic effects or fake cursive; use readable fonts.
 - Design for a narrow phone viewport first; forms and primary actions are usable by touch without horizontal scrolling.
 - Use semantic labels, keyboard-operable controls, visible focus, sufficient contrast, and clear validation/error text.
 - Keep expense amounts, payer(s), split participants, and resulting per-person shares visible before an expense is posted.
@@ -79,7 +80,7 @@ Validation rejects zero/negative totals, empty payers or beneficiaries, non-fini
 9. Install the PWA on current stable Chrome for Android and share a valid CashSplitter bundle to it from the Android share sheet; the app opens an import preview without writing data until confirmation.
 10. Run automated unit, integration, and browser tests in GitHub Actions; deploy to GitHub Pages only after the required checks pass.
 11. Cover every user flow end-to-end in readable browser scenarios, including group/member management, each split method, corrections/settlements, share/export, Android share-target receipt, import preview/confirm/cancel/conflict handling, and offline use.
-12. Exercise the primary flows at a phone-sized viewport and verify keyboard/accessibility behavior.
+12. Exercise the primary flows at a phone-sized viewport; verify keyboard/accessibility behavior and that the paper lines do not reduce text/control readability.
 
 ## 9. Explicitly out of scope initially
 

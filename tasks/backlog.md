@@ -26,9 +26,9 @@
 ### CS3-00 — Installable shell, CI, and Pages delivery — `READY`
 
 - **User value:** Visit the public URL, install CashSplitter on current stable Chrome for Android, and reopen the cached app shell offline.
-- **Thin slice:** Node + TypeScript `>7.0.0` + Preact + Vite `>8.0.0`; Biome formatting/linting; app shell, manifest, icons, service-worker shell cache, base-path-safe route, and GitHub Actions test/build/deploy workflow.
-- **Checks:** Typecheck, Biome, production build, readable browser smoke test, Pages base-path test, and Android install/offline smoke check.
-- **Demo:** Open the deployed Pages URL, install it in Chrome on Android, launch it once online, then reopen with the device offline.
+- **Thin slice:** Node + TypeScript `>7.0.0` + Preact + Vite `>8.0.0`; Biome formatting/linting; themed app shell, manifest, icons, service-worker shell cache, base-path-safe route, and GitHub Actions test/build/deploy workflow. Theme: light warm page, subtle purple/blue horizontal rules, flat components, readable sans-serif typography.
+- **Checks:** Typecheck, Biome, production build, readable browser smoke test, phone-sized contrast/readability check, Pages base-path test, and Android install/offline smoke check.
+- **Demo:** Open the deployed Pages URL and verify the light ruled-paper theme is readable; install it in Chrome on Android, launch once online, then reopen with the device offline.
 - **Depends on:** none.
 - **Progress:** No implementation. Commit/PR: —
 

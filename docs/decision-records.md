@@ -1,6 +1,6 @@
 # CashSplitter 3 — Accepted decision records
 
-**Status:** Decisions below are accepted from the owner’s answers in commit `5c66587`. Unselected options have been removed. The functional and technical specifications must follow these decisions.
+**Status:** Decisions below are accepted from the owner's answers and explicit requirements. Unselected options have been removed. The functional and technical specifications must follow these decisions.
 
 ## ADR-001 — Ledger account model and sign convention
 
@@ -45,3 +45,11 @@
 **Acceptance:** Verify installation, share-target file delivery, preview, confirm/cancel, and offline reload on a real supported Android device.
 
 **Rationale:** This gives the project a specific, testable Android support target while preserving imports where OS share-target support is unavailable.
+
+## PDR-003 — Light notebook-paper visual theme
+
+**Decision:** Use a subtle notebook-paper theme: a very light warm yellow/off-white page with thin, light purple/blue horizontal rules. Keep the interface flat and modern, not skeuomorphic. Use readable non-cursive typography; never use fake cursive.
+
+**Implementation guidance:** Prefer CSS color tokens and a subtle ruled-line gradient over paper images, stains, shadows, or decorative notebook props. Keep the rules low-contrast enough that they do not compete with text, controls, focus indicators, or validation messages. Choose final colors and font sizes by checking contrast and readability on phone-sized screens.
+
+**Rationale:** The page should feel lightly paper-inspired without imitating a physical notebook or reducing usability.

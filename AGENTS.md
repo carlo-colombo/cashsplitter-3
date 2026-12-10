@@ -16,6 +16,7 @@ This repository is currently **documentation and planning only**. Do not create 
 - Mobile-first, accessible operation and useful core behavior without a network connection are requirements, not later polish.
 - The PWA must be installable on current stable Chrome for Android and accept CashSplitter bundle files from its share sheet through a Web Share Target; always retain an in-app file-picker fallback on other platforms.
 - Use TypeScript `>7.0.0` and Vite `>8.0.0`. Use Biome for formatting/linting; OXC may replace it when speed is a demonstrated need. Pin and enforce tool versions in CI.
+- Use the accepted subtle notebook-paper theme: very light warm yellow/off-white background, light purple/blue ruled lines, flat modern components, and readable non-cursive fonts. Do not use skeuomorphic decoration or faux handwriting.
 
 ## Working agreements
 

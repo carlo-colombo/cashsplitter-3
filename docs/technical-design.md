@@ -38,6 +38,10 @@ static/         HTML shell, manifest, icons, locally bundled assets
 
 Use Node.js, TypeScript `>7.0.0`, Preact, and Vite `>8.0.0` for the static SPA. Use Biome for formatting and linting; OXC is an acceptable replacement if speed is a demonstrated need. Pin compatible versions in the lockfile and CI. Hash-based routes are compatible with GitHub Pages project paths. Keep domain logic separate from UI and storage; do not adopt HTMX/service-worker-as-server just because a prototype used it.
 
+### Visual direction
+
+Use a very light warm yellow/off-white page background with subtle horizontal ruled lines in a light purple/blue. Prefer CSS color tokens and a low-contrast repeating linear gradient; do not use aged-paper images, stains, faux texture, drop-shadow props, or other skeuomorphic decoration. Keep components flat and modern. Use a readable sans-serif/system font stack, comfortable line-height, and no cursive or fake handwriting fonts. Text, controls, focus rings, and validation messages must remain clear over the lines; check contrast at phone sizes.
+
 ## 3. Domain and ledger model
 
 ### Group scope
