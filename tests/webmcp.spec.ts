@@ -11,6 +11,10 @@ import type {
   GroupSummary,
 } from "../src/domain/groups";
 import type { UpdateToolActions } from "../src/pwa/update-actions";
+import {
+  createGroupBundle,
+  serializeGroupBundle,
+} from "../src/share/group-bundle";
 import type { GroupRepository } from "../src/storage/groups";
 import { createGroupRepository } from "../src/storage/groups";
 
@@ -51,7 +55,7 @@ test("registers scoped schemas and safety hints through the injected registrar",
   expect(settled).toBe(false);
   finishRegistration();
   expect(await registration).toBe(true);
-  expect(await readiness[0]).toHaveLength(10);
+  expect(await readiness[0]).toHaveLength(12);
   expect(registrations.map(({ tool }) => tool.name)).toEqual([
     "list_groups",
     "create_group",
@@ -59,6 +63,8 @@ test("registers scoped schemas and safety hints through the injected registrar",
     "post_equal_expense",
     "post_selected_equal_split",
     "post_ratio_split",
+    "preview_group_import",
+    "confirm_group_import",
     "export_group_bundle",
     "navigate_home",
     "check_updates",
@@ -93,6 +99,25 @@ test("registers scoped schemas and safety hints through the injected registrar",
   });
   expect(tools.get("post_ratio_split")?.annotations).toEqual({
     consequentialHint: true,
+  });
+  expect(tools.get("preview_group_import")?.annotations).toEqual({
+    readOnlyHint: true,
+    untrustedContentHint: true,
+  });
+  expect(tools.get("confirm_group_import")?.annotations).toEqual({
+    consequentialHint: true,
+    untrustedContentHint: true,
+  });
+  expect(tools.get("preview_group_import")?.inputSchema).toMatchObject({
+    required: ["bundle"],
+    additionalProperties: false,
+  });
+  expect(tools.get("confirm_group_import")?.inputSchema).toMatchObject({
+    required: ["bundle"],
+    additionalProperties: false,
+  });
+  expect(tools.get("preview_group_import")?.outputSchema).toMatchObject({
+    required: ["groupId", "groupName", "currency", "people", "records"],
   });
   expect(tools.get("export_group_bundle")?.annotations).toEqual({
     consequentialHint: true,
@@ -362,6 +387,54 @@ test("validates inputs, enforces group IDs, and cancels writes without changing 
       ?.execute({}, { signal: new AbortController().signal }),
   ).resolves.toEqual({ status: "cancelled" });
   expect(setup.updateCalls).toEqual([]);
+});
+
+test("previews imports without writes and requires confirmation before importing", async () => {
+  const setup = makeDependencies();
+  setup.confirmAnswers.push(false, true);
+  const registrar = collectTools();
+  await registerWebMcpTools(registrar.registrar, setup.dependencies);
+  const source = importBundleSource();
+  const invoke = async (name: string) =>
+    registrar.tools
+      .get(name)
+      ?.execute({ bundle: source }, { signal: new AbortController().signal });
+  const initialGroups = structuredClone(setup.groups);
+
+  await expect(invoke("preview_group_import")).resolves.toMatchObject({
+    groupId: "tool-import-group",
+    groupName: "Tool import",
+    currency: "EUR",
+    people: [{ id: "tool-import-member", name: "Alex" }],
+    records: [
+      { id: "tool-import-group-event", type: "group-created" },
+      { id: "tool-import-member-event", type: "member-added" },
+    ],
+  });
+  expect(setup.groups).toEqual(initialGroups);
+  expect(setup.writes).toEqual([]);
+
+  await expect(invoke("confirm_group_import")).resolves.toEqual({
+    status: "cancelled",
+  });
+  expect(setup.groups).toEqual(initialGroups);
+  expect(setup.writes).toEqual([]);
+  await expect(invoke("confirm_group_import")).resolves.toEqual({
+    status: "imported",
+    groupId: "tool-import-group",
+  });
+  expect(setup.groups).toContainEqual({
+    id: "tool-import-group",
+    name: "Tool import",
+    currency: "EUR",
+    minorUnitDigits: 2,
+    members: [{ id: "tool-import-member", name: "Alex" }],
+  });
+  expect(setup.writes).toEqual(["import:tool-import-group"]);
+  expect(setup.confirmations).toEqual([
+    "Import untrusted group “Tool import” (EUR) with 1 person and 2 records?",
+    "Import untrusted group “Tool import” (EUR) with 1 person and 2 records?",
+  ]);
 });
 
 test("confirms group-scoped bundle exposure and returns only the selected group's data", async () => {
@@ -660,6 +733,8 @@ test("smoke-tests tool registration when the browser supports WebMCP", async ({
         "post_equal_expense",
         "post_selected_equal_split",
         "post_ratio_split",
+        "preview_group_import",
+        "confirm_group_import",
         "export_group_bundle",
         "navigate_home",
         "check_updates",
@@ -667,6 +742,43 @@ test("smoke-tests tool registration when the browser supports WebMCP", async ({
       ]),
     );
 });
+
+function importBundleSource(): string {
+  const group: GroupSummary = {
+    id: "tool-import-group",
+    name: "Tool import",
+    currency: "EUR",
+    minorUnitDigits: 2,
+    members: [{ id: "tool-import-member", name: "Alex" }],
+  };
+  const records: GroupRecord[] = [
+    {
+      id: "tool-import-group-event",
+      groupId: group.id,
+      type: "group-created",
+      schemaVersion: 1,
+      recordedAt: "2026-03-22T00:00:00.000Z",
+      name: group.name,
+      currency: group.currency,
+      minorUnitDigits: group.minorUnitDigits,
+    },
+    {
+      id: "tool-import-member-event",
+      groupId: group.id,
+      type: "member-added",
+      schemaVersion: 1,
+      recordedAt: "2026-03-22T00:00:00.000Z",
+      member: group.members[0],
+    },
+  ];
+  const bundle = createGroupBundle(
+    group,
+    records,
+    "2026-03-22T12:00:00.000Z",
+  );
+  if (!bundle.success) throw new Error(bundle.errors.join(" "));
+  return serializeGroupBundle(bundle.value);
+}
 
 function makeDependencies() {
   const groups: GroupSummary[] = [
@@ -729,6 +841,50 @@ function makeDependencies() {
       structuredClone(
         expenses.filter((expense) => expense.groupId === groupId),
       ),
+    checkGroupImport: async (groupId, records) => {
+      if (groups.some((group) => group.id === groupId)) {
+        throw new Error("A group with this ID already exists on this device.");
+      }
+      const existingIds = new Set(
+        [...groupRecords, ...expenses].map(({ id }) => id),
+      );
+      if (records.some((record) => record.groupId !== groupId)) {
+        throw new Error("Every imported record must belong to its group.");
+      }
+      if (records.some(({ id }) => existingIds.has(id))) {
+        throw new Error(
+          "A record ID in this bundle is already used on this device.",
+        );
+      }
+    },
+    importGroupRecords: async (records) => {
+      const group = records.find((record) => record.type === "group-created");
+      if (group?.type !== "group-created") {
+        throw new Error("The imported group record is missing.");
+      }
+      await repository.checkGroupImport(group.groupId, records);
+      groups.push({
+        id: group.groupId,
+        name: group.name,
+        currency: group.currency,
+        minorUnitDigits: group.minorUnitDigits,
+        members: records
+          .filter((record) => record.type === "member-added")
+          .map(({ member }) => member),
+      });
+      groupRecords.push(
+        ...records.filter(
+          (record): record is GroupRecord => record.type !== "expense-posted",
+        ),
+      );
+      expenses.push(
+        ...records.filter(
+          (record): record is ExpensePostedRecord =>
+            record.type === "expense-posted",
+        ),
+      );
+      writes.push(`import:${group.groupId}`);
+    },
     postExpense: async (record) => {
       expenses.push(structuredClone(record));
       writes.push(`expense:${record.groupId}`);

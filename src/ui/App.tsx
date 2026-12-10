@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { exportGroupBundleCommand } from "../application/group-export";
+import {
+  confirmGroupImportCommand,
+  type GroupImportPreview,
+  previewGroupImportCommand,
+} from "../application/group-import";
 import { addMemberCommand, createGroupCommand } from "../application/groups";
 import {
   type ModelContextRegistrar,
@@ -31,6 +36,12 @@ export function App({
   const [saveError, setSaveError] = useState("");
   const [createErrors, setCreateErrors] = useState<string[]>([]);
   const [memberErrors, setMemberErrors] = useState<string[]>([]);
+  const [importPreview, setImportPreview] = useState<{
+    source: string;
+    value: GroupImportPreview;
+  } | null>(null);
+  const [importError, setImportError] = useState("");
+  const [importSaving, setImportSaving] = useState(false);
   const [compactWelcome, setCompactWelcome] = useState(false);
   const selectedGroup = groups.find((group) => group.id === selectedGroupId);
   const updateActions = useRef<UpdateToolActions | null>(null);
@@ -192,6 +203,60 @@ export function App({
             ),
       );
     }
+  }
+
+  async function handleImportFile(
+    event: Event & { currentTarget: HTMLInputElement },
+  ) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+
+    setImportPreview(null);
+    setImportError("");
+    try {
+      const source = await file.text();
+      const result = await previewGroupImportCommand(repository, source);
+      if (!result.success) {
+        setImportError(result.errors.join(" "));
+        return;
+      }
+      setImportPreview({ source, value: result.value });
+    } catch (error) {
+      setImportError(errorMessage(error, "Could not read the selected file."));
+    } finally {
+      input.value = "";
+    }
+  }
+
+  async function handleConfirmGroupImport() {
+    if (!importPreview || importSaving) return;
+    setImportSaving(true);
+    setImportError("");
+    try {
+      const result = await confirmGroupImportCommand(
+        repository,
+        importPreview.source,
+      );
+      if (!result.success) {
+        setImportPreview(null);
+        setImportError(result.errors.join(" "));
+        return;
+      }
+      setGroups(await repository.listGroups());
+      setSelectedGroupId(result.value.groupId);
+      setImportPreview(null);
+    } catch (error) {
+      setImportPreview(null);
+      setImportError(errorMessage(error, "Could not import this group."));
+    } finally {
+      setImportSaving(false);
+    }
+  }
+
+  function handleCancelGroupImport() {
+    setImportPreview(null);
+    setImportError("");
   }
 
   async function handleAddMember(
@@ -391,6 +456,72 @@ export function App({
               </form>
             </>
           )}
+          <section class="group-form" aria-labelledby="group-import-title">
+            <h3 id="group-import-title">Import a group</h3>
+            <p class="form-help">
+              Choose a CashSplitter bundle. It is untrusted; review the preview
+              before importing.
+            </p>
+            <label for="group-import-file">Group bundle file</label>
+            <input
+              id="group-import-file"
+              type="file"
+              accept="application/json,.json"
+              onChange={handleImportFile}
+            />
+            {importError && (
+              <p class="error-message" role="alert">
+                {importError}
+              </p>
+            )}
+            {importPreview && (
+              <section
+                class="share-preview"
+                aria-labelledby="group-import-preview-title"
+              >
+                <h4 id="group-import-preview-title">Import preview</h4>
+                <p>
+                  {importPreview.value.groupName} ·{" "}
+                  {importPreview.value.currency}
+                </p>
+                <p>
+                  {importPreview.value.people.length} people ·{" "}
+                  {importPreview.value.records.length} records
+                </p>
+                <strong>People</strong>
+                <ul>
+                  {importPreview.value.people.map((person) => (
+                    <li key={person.id}>{person.name}</li>
+                  ))}
+                </ul>
+                <strong>Records</strong>
+                <ul>
+                  {importPreview.value.records.map((record) => (
+                    <li key={record.id}>{record.summary}</li>
+                  ))}
+                </ul>
+                <p class="form-help">
+                  Confirm only if you trust this group file. Importing writes
+                  these records to this device.
+                </p>
+                <button
+                  type="button"
+                  disabled={importSaving}
+                  onClick={() => void handleConfirmGroupImport()}
+                >
+                  {importSaving ? "Importing…" : "Confirm import"}
+                </button>
+                <button
+                  class="secondary-button"
+                  type="button"
+                  disabled={importSaving}
+                  onClick={handleCancelGroupImport}
+                >
+                  Cancel import
+                </button>
+              </section>
+            )}
+          </section>
           {selectedGroup && saveError && (
             <p class="error-message" role="alert">
               {saveError}

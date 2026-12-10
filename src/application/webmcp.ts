@@ -18,6 +18,10 @@ import type {
 import { serializeGroupBundle } from "../share/group-bundle";
 import type { GroupRepository } from "../storage/groups";
 import {
+  confirmGroupImportCommand,
+  previewGroupImportCommand,
+} from "./group-import";
+import {
   postEqualExpenseCommand,
   postRatioSplitCommand,
   postSelectedEqualSplitCommand,
@@ -88,6 +92,38 @@ const addMemberOutput = {
     memberCount: { type: "integer", minimum: 0 },
   },
   required: ["status"],
+  additionalProperties: false,
+};
+const groupImportPreviewOutput = {
+  type: "object",
+  properties: {
+    groupId: { type: "string" },
+    groupName: { type: "string" },
+    currency: { type: "string" },
+    people: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { id: { type: "string" }, name: { type: "string" } },
+        required: ["id", "name"],
+        additionalProperties: false,
+      },
+    },
+    records: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          type: { type: "string" },
+          summary: { type: "string" },
+        },
+        required: ["id", "type", "summary"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["groupId", "groupName", "currency", "people", "records"],
   additionalProperties: false,
 };
 
@@ -402,6 +438,74 @@ function createWebMcpTools(dependencies: WebMcpDependencies): Tool[] {
   });
 
   register({
+    name: "preview_group_import",
+    title: "Preview a group import",
+    description:
+      "Validate an untrusted group bundle and preview its people and records without changing saved data.",
+    inputSchema: {
+      type: "object",
+      properties: { bundle: { type: "string", minLength: 1 } },
+      required: ["bundle"],
+      additionalProperties: false,
+    },
+    outputSchema: groupImportPreviewOutput,
+    annotations: { readOnlyHint: true, untrustedContentHint: true },
+    execute: async (input) => {
+      const result = await previewGroupImportCommand(
+        dependencies.repository,
+        parseGroupBundleInput(input),
+      );
+      if (!result.success) throw new Error(result.errors.join(" "));
+      return result.value;
+    },
+  });
+
+  register({
+    name: "confirm_group_import",
+    title: "Confirm a group import",
+    description:
+      "Import a validated group bundle after showing its group, people, and record count for explicit confirmation.",
+    inputSchema: {
+      type: "object",
+      properties: { bundle: { type: "string", minLength: 1 } },
+      required: ["bundle"],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["imported", "cancelled"] },
+        groupId: { type: "string" },
+      },
+      required: ["status"],
+      additionalProperties: false,
+    },
+    annotations: { consequentialHint: true, untrustedContentHint: true },
+    execute: async (input) => {
+      const source = parseGroupBundleInput(input);
+      const preview = await previewGroupImportCommand(
+        dependencies.repository,
+        source,
+      );
+      if (!preview.success) throw new Error(preview.errors.join(" "));
+      const { groupName, currency, people, records } = preview.value;
+      if (
+        !dependencies.confirm(
+          `Import untrusted group “${groupName}” (${currency}) with ${people.length} ${people.length === 1 ? "person" : "people"} and ${records.length} records?`,
+        )
+      ) {
+        return { status: "cancelled" };
+      }
+      const result = await confirmGroupImportCommand(
+        dependencies.repository,
+        source,
+      );
+      if (!result.success) throw new Error(result.errors.join(" "));
+      return { status: "imported", groupId: result.value.groupId };
+    },
+  });
+
+  register({
     name: "export_group_bundle",
     title: "Export a group bundle",
     description:
@@ -614,6 +718,13 @@ function expenseConfirmation(
   const splitLabel =
     record.allocationMethod === "ratio" ? "Ratio shares" : "Equal shares";
   return `Post “${record.description}” to “${group.name}” on ${record.date} for ${formatMinorUnits(record.total, record.minorUnitDigits, record.currency)}. Paid by ${names.get(record.payer.memberId)}. ${splitLabel}: ${shares}.`;
+}
+
+function parseGroupBundleInput(input: Record<string, unknown>): string {
+  if (typeof input.bundle !== "string" || !input.bundle.trim()) {
+    throw new Error("Provide a group bundle to preview or import.");
+  }
+  return input.bundle;
 }
 
 function parseGroupId(input: Record<string, unknown>): string {

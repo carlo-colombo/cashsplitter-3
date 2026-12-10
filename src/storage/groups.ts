@@ -21,6 +21,11 @@ export type GroupRepository = {
   listGroups: () => Promise<GroupSummary[]>;
   listGroupRecords: (groupId: string) => Promise<GroupRecord[]>;
   listExpenses: (groupId: string) => Promise<ExpensePostedRecord[]>;
+  checkGroupImport: (
+    groupId: string,
+    records: readonly StoredRecord[],
+  ) => Promise<void>;
+  importGroupRecords: (records: readonly StoredRecord[]) => Promise<void>;
   postExpense: (record: ExpensePostedRecord) => Promise<void>;
   createGroup: (
     details: GroupDetails,
@@ -32,6 +37,39 @@ export type GroupRepository = {
     factories: RecordFactories,
   ) => Promise<void>;
 };
+
+function assertGroupImportAvailable(
+  existingRecords: readonly StoredRecord[],
+  groupId: string,
+  incomingRecords: readonly StoredRecord[],
+): void {
+  const incomingIds = new Set<string>();
+  let groupCount = 0;
+  let memberCount = 0;
+  for (const record of incomingRecords) {
+    if (record.groupId !== groupId) {
+      throw new Error("Every imported record must belong to its group.");
+    }
+    if (incomingIds.has(record.id)) {
+      throw new Error("The imported bundle contains duplicate record IDs.");
+    }
+    incomingIds.add(record.id);
+    if (record.type === "group-created") groupCount += 1;
+    if (record.type === "member-added") memberCount += 1;
+  }
+  if (groupCount !== 1 || memberCount === 0) {
+    throw new Error("The imported bundle must contain a group and people.");
+  }
+  if (existingRecords.some((record) => record.groupId === groupId)) {
+    throw new Error("A group with this ID already exists on this device.");
+  }
+  const existingIds = new Set(existingRecords.map(({ id }) => id));
+  if (incomingRecords.some(({ id }) => existingIds.has(id))) {
+    throw new Error(
+      "A record ID in this bundle is already used on this device.",
+    );
+  }
+}
 
 function hasBalancedExpense(record: ExpensePostedRecord): boolean {
   if (
@@ -60,7 +98,8 @@ function hasBalancedExpense(record: ExpensePostedRecord): boolean {
         ({ memberId, amount }) =>
           !record.allocations.some(
             (allocation) =>
-              allocation.memberId === memberId && allocation.amount === amount,
+              allocation?.memberId === memberId &&
+              allocation?.amount === amount,
           ),
       )
     ) {
@@ -155,6 +194,64 @@ export function createGroupRepository(
           record.type === "expense-posted" && record.groupId === groupId,
       ),
     );
+  }
+
+  async function checkGroupImport(
+    groupId: string,
+    records: readonly StoredRecord[],
+  ): Promise<void> {
+    assertGroupImportAvailable(await readRecords(), groupId, records);
+  }
+
+  async function importGroupRecords(
+    records: readonly StoredRecord[],
+  ): Promise<void> {
+    const groupId = records[0]?.groupId;
+    if (!groupId) throw new Error("The imported group has no group ID.");
+    const database = await openDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(recordStoreName, "readwrite");
+      const store = transaction.objectStore(recordStoreName);
+      const existingRecords = store.getAll();
+      let abortReason: Error | undefined;
+
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () =>
+        reject(
+          abortReason ??
+            transaction.error ??
+            new Error("Could not import this group."),
+        );
+      transaction.onerror = () =>
+        reject(
+          abortReason ??
+            transaction.error ??
+            new Error("Could not import this group."),
+        );
+
+      existingRecords.onsuccess = () => {
+        try {
+          assertGroupImportAvailable(
+            existingRecords.result as StoredRecord[],
+            groupId,
+            records,
+          );
+          for (const record of records) store.add(record);
+        } catch (error) {
+          abortReason =
+            error instanceof Error
+              ? error
+              : new Error("Could not import this group.");
+          transaction.abort();
+        }
+      };
+      existingRecords.onerror = () => {
+        abortReason =
+          existingRecords.error ??
+          new Error("Could not validate this group import.");
+        transaction.abort();
+      };
+    });
   }
 
   async function postExpense(record: ExpensePostedRecord): Promise<void> {
@@ -357,6 +454,8 @@ export function createGroupRepository(
     listGroups,
     listGroupRecords,
     listExpenses,
+    checkGroupImport,
+    importGroupRecords,
     postExpense,
     createGroup,
     addMembers,

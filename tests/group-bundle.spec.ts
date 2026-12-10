@@ -120,6 +120,21 @@ test("rejects unsupported, cross-group, duplicate, and unbalanced bundle data", 
       "The bundle contains an expense with invalid group references or ledger amounts.",
     ],
   });
+
+  const outsideMember = structuredClone(source) as typeof source & {
+    records: Array<Record<string, unknown>>;
+  };
+  const outsideExpense = outsideMember.records.find(
+    (record) => record.type === "expense-posted",
+  );
+  const payer = outsideExpense?.payer as Record<string, unknown>;
+  payer.memberId = "person-from-another-group";
+  expect(decodeGroupBundle(JSON.stringify(outsideMember))).toMatchObject({
+    success: false,
+    errors: [
+      "The bundle contains an expense with invalid group references or ledger amounts.",
+    ],
+  });
 });
 
 test("exports an IndexedDB group's exact records and expenses for a round trip", async () => {
