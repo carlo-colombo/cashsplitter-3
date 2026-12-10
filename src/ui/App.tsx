@@ -1,14 +1,21 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { addMemberCommand, createGroupCommand } from "../application/groups";
 import {
-  type GroupSummary,
-  type RecordFactories,
-  validateGroupInput,
-  validateMemberName,
-} from "../domain/groups";
+  type ModelContextRegistrar,
+  registerWebMcpTools,
+} from "../application/webmcp";
+import type { GroupSummary, RecordFactories } from "../domain/groups";
+import type { UpdateToolActions } from "../pwa/update-actions";
 import type { GroupRepository } from "../storage/groups";
 import { UpdatePanel } from "./UpdatePanel";
 
-export function App({ repository }: { repository: GroupRepository }) {
+export function App({
+  repository,
+  modelContext,
+}: {
+  repository: GroupRepository;
+  modelContext?: ModelContextRegistrar;
+}) {
   const [groups, setGroups] = useState<GroupSummary[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -18,6 +25,7 @@ export function App({ repository }: { repository: GroupRepository }) {
   const [memberErrors, setMemberErrors] = useState<string[]>([]);
   const [compactWelcome, setCompactWelcome] = useState(false);
   const selectedGroup = groups.find((group) => group.id === selectedGroupId);
+  const updateActions = useRef<UpdateToolActions | null>(null);
 
   useEffect(() => {
     let wasCompact = false;
@@ -57,6 +65,28 @@ export function App({ repository }: { repository: GroupRepository }) {
     };
   }, [repository]);
 
+  useEffect(() => {
+    if (!modelContext) return;
+    const controller = new AbortController();
+    registerWebMcpTools(
+      modelContext,
+      {
+        repository,
+        factories: newRecordFactories,
+        confirm: (message) => window.confirm(message),
+        navigateHome,
+        updateActions: () => updateActions.current,
+      },
+      controller.signal,
+    );
+    return () => controller.abort();
+  }, [repository, modelContext]);
+
+  function navigateHome() {
+    setSelectedGroupId(null);
+    setSaveError("");
+  }
+
   async function handleCreateGroup(
     event: SubmitEvent & { currentTarget: HTMLFormElement },
   ) {
@@ -64,25 +94,25 @@ export function App({ repository }: { repository: GroupRepository }) {
     setSaveError("");
     const form = event.currentTarget;
     const formData = new FormData(form);
-    const validation = validateGroupInput({
-      name: String(formData.get("name") ?? ""),
-      currency: String(formData.get("currency") ?? ""),
-      memberNames: String(formData.get("members") ?? "").split(/\r?\n/),
-    });
-
-    if (!validation.success) {
-      setCreateErrors(validation.errors);
-      return;
-    }
-
-    setCreateErrors([]);
     try {
-      const groupId = await repository.createGroup(
-        validation.value,
+      const result = await createGroupCommand(
+        repository,
+        {
+          name: String(formData.get("name") ?? ""),
+          currency: String(formData.get("currency") ?? ""),
+          memberNames: String(formData.get("members") ?? "").split(/\r?\n/),
+        },
         newRecordFactories(),
       );
+      if (!result.success) {
+        setCreateErrors(result.errors);
+        return;
+      }
+      if ("cancelled" in result) return;
+
+      setCreateErrors([]);
       setGroups(await repository.listGroups());
-      setSelectedGroupId(groupId);
+      setSelectedGroupId(result.value);
       form.reset();
     } catch (error) {
       setSaveError(errorMessage(error, "Could not save this group."));
@@ -100,19 +130,20 @@ export function App({ repository }: { repository: GroupRepository }) {
     setSaveError("");
     const form = event.currentTarget;
     const formData = new FormData(form);
-    const validation = validateMemberName(String(formData.get("name") ?? ""));
-    if (!validation.success) {
-      setMemberErrors(validation.errors);
-      return;
-    }
-
-    setMemberErrors([]);
     try {
-      await repository.addMembers(
+      const result = await addMemberCommand(
+        repository,
         selectedGroup.id,
-        [validation.value],
+        String(formData.get("name") ?? ""),
         newRecordFactories(),
       );
+      if (!result.success) {
+        setMemberErrors(result.errors);
+        return;
+      }
+      if ("cancelled" in result) return;
+
+      setMemberErrors([]);
       setGroups(await repository.listGroups());
       form.reset();
     } catch (error) {
@@ -127,12 +158,7 @@ export function App({ repository }: { repository: GroupRepository }) {
           class="wordmark"
           type="button"
           aria-label="CashSplitter home"
-          onClick={() => {
-            if (selectedGroupId !== null) {
-              setSelectedGroupId(null);
-              setSaveError("");
-            }
-          }}
+          onClick={navigateHome}
         >
           CashSplitter
         </button>
@@ -158,10 +184,7 @@ export function App({ repository }: { repository: GroupRepository }) {
               <button
                 class="secondary-button back-button"
                 type="button"
-                onClick={() => {
-                  setSelectedGroupId(null);
-                  setSaveError("");
-                }}
+                onClick={navigateHome}
               >
                 Back to groups
               </button>
@@ -264,7 +287,7 @@ export function App({ repository }: { repository: GroupRepository }) {
         </section>
       </main>
       <footer class="site-footer">
-        <UpdatePanel />
+        <UpdatePanel actionsRef={updateActions} />
         <p>No account or cloud sync.</p>
       </footer>
     </div>

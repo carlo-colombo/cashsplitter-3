@@ -1,4 +1,5 @@
 import { render } from "preact";
+import type { ModelContextRegistrar } from "./application/webmcp";
 import { createGroupRepository } from "./storage/groups";
 import { App } from "./ui/App";
 import "./ui/styles.css";
@@ -10,4 +11,6 @@ if (!root) {
 }
 
 const repository = createGroupRepository(indexedDB);
-render(<App repository={repository} />, root);
+const modelContext: ModelContextRegistrar | undefined =
+  "modelContext" in document ? document.modelContext : undefined;
+render(<App repository={repository} modelContext={modelContext} />, root);

@@ -1,4 +1,9 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import type {
+  UpdateCheckResult,
+  UpdateToolActions,
+  UpdateToolActionsRef,
+} from "../pwa/update-actions";
 import { parseVersionResponse } from "../pwa/version";
 
 declare const __APP_VERSION__: number;
@@ -15,7 +20,11 @@ type UpdateStatus =
 
 const INSTALL_TIMEOUT_MS = 30_000;
 
-export function UpdatePanel() {
+export function UpdatePanel({
+  actionsRef,
+}: {
+  actionsRef: UpdateToolActionsRef;
+}) {
   const [status, setStatus] = useState<UpdateStatus>("idle");
   const [deployedVersion, setDeployedVersion] = useState<number | null>(null);
   const [readyWorker, setReadyWorker] = useState<ServiceWorker | null>(null);
@@ -24,6 +33,7 @@ export function UpdatePanel() {
   const registration = useRef<ServiceWorkerRegistration | null>(null);
   const applying = useRef(false);
   const reloaded = useRef(false);
+  const actionCallbacks = useRef<UpdateToolActions | null>(null);
 
   useEffect(() => {
     if (!import.meta.env.PROD) return;
@@ -96,19 +106,19 @@ export function UpdatePanel() {
     };
   }, []);
 
-  async function checkForUpdates() {
-    if (status === "checking" || status === "applying") return;
+  async function checkForUpdates(): Promise<UpdateCheckResult> {
+    if (status === "checking" || status === "applying") return "busy";
     if (!navigator.onLine) {
       setError("");
       setStatus("offline");
-      return;
+      return "offline";
     }
 
     const currentRegistration = registration.current;
     if (!currentRegistration) {
       setError("The offline app is not ready to check for updates.");
       setStatus("error");
-      return;
+      return "not-ready";
     }
 
     setError("");
@@ -132,7 +142,7 @@ export function UpdatePanel() {
       if (worker) {
         setReadyWorker(worker);
         setStatus("ready");
-        return;
+        return "update-ready";
       }
       if (latestVersion > appVersion) {
         throw new Error(
@@ -140,22 +150,29 @@ export function UpdatePanel() {
         );
       }
       setStatus("up-to-date");
+      return "up-to-date";
     } catch {
       if (!navigator.onLine) {
         setError("");
         setStatus("offline");
+        return "offline";
       } else {
         setError(
           "The update check failed. Try again when you have a connection.",
         );
         setStatus("error");
+        return "error";
       }
     }
   }
 
-  function applyUpdate() {
+  function hasReadyUpdate() {
+    return Boolean(registration.current?.waiting ?? readyWorker);
+  }
+
+  function applyUpdate(): boolean {
     const worker = registration.current?.waiting ?? readyWorker;
-    if (!worker) return;
+    if (!worker) return false;
     applying.current = true;
     setError("");
     setStatus("applying");
@@ -167,7 +184,23 @@ export function UpdatePanel() {
         setStatus("error");
       }
     }, INSTALL_TIMEOUT_MS);
+    return true;
   }
+
+  actionCallbacks.current = { checkForUpdates, hasReadyUpdate, applyUpdate };
+  useEffect(() => {
+    const actions: UpdateToolActions = {
+      checkForUpdates: () =>
+        actionCallbacks.current?.checkForUpdates() ??
+        Promise.resolve("not-ready"),
+      hasReadyUpdate: () => actionCallbacks.current?.hasReadyUpdate() ?? false,
+      applyUpdate: () => actionCallbacks.current?.applyUpdate() ?? false,
+    };
+    actionsRef.current = actions;
+    return () => {
+      if (actionsRef.current === actions) actionsRef.current = null;
+    };
+  }, [actionsRef]);
 
   const checking = status === "checking";
   const busy = checking || status === "applying";

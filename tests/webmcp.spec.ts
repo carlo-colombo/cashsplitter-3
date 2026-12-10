@@ -1,0 +1,382 @@
+import { expect, test } from "@playwright/test";
+import { IDBFactory } from "fake-indexeddb";
+import {
+  type ModelContextRegistrar,
+  registerWebMcpTools,
+} from "../src/application/webmcp";
+import type { GroupDetails, GroupSummary } from "../src/domain/groups";
+import type { UpdateToolActions } from "../src/pwa/update-actions";
+import type { GroupRepository } from "../src/storage/groups";
+import { createGroupRepository } from "../src/storage/groups";
+
+type RegisteredTool = Parameters<ModelContextRegistrar["registerTool"]>[0];
+type RegistrationOptions = Parameters<ModelContextRegistrar["registerTool"]>[1];
+
+test("registers scoped schemas and safety hints through the injected registrar", () => {
+  const registrations: Array<{
+    tool: RegisteredTool;
+    options: RegistrationOptions;
+  }> = [];
+  const registrar: ModelContextRegistrar = {
+    registerTool: (tool, options) => registrations.push({ tool, options }),
+  };
+  const signal = new AbortController().signal;
+  const dependencies = makeDependencies();
+
+  expect(
+    registerWebMcpTools(registrar, dependencies.dependencies, signal),
+  ).toBe(true);
+  expect(registrations.map(({ tool }) => tool.name)).toEqual([
+    "list_groups",
+    "create_group",
+    "add_member",
+    "navigate_home",
+    "check_updates",
+    "apply_update",
+  ]);
+  for (const { tool, options } of registrations) {
+    expect(tool.inputSchema.type).toBe("object");
+    expect(tool.outputSchema.type).toBe("object");
+    expect(options?.signal).toBe(signal);
+    expect(options?.exposedTo).toBeUndefined();
+  }
+
+  const tools = new Map(registrations.map(({ tool }) => [tool.name, tool]));
+  expect(tools.get("list_groups")?.annotations).toEqual({ readOnlyHint: true });
+  expect(tools.get("check_updates")?.annotations).toEqual({
+    readOnlyHint: true,
+  });
+  expect(tools.get("create_group")?.annotations).toEqual({
+    consequentialHint: true,
+    untrustedContentHint: true,
+  });
+  expect(tools.get("add_member")?.annotations).toEqual({
+    consequentialHint: true,
+    untrustedContentHint: true,
+  });
+  expect(tools.get("apply_update")?.annotations).toEqual({
+    consequentialHint: true,
+  });
+  expect(tools.get("create_group")?.inputSchema).toMatchObject({
+    required: ["name", "currency", "memberNames"],
+    additionalProperties: false,
+  });
+  expect(tools.get("add_member")?.inputSchema).toMatchObject({
+    required: ["groupId", "name"],
+    additionalProperties: false,
+  });
+  expect(tools.get("list_groups")?.outputSchema).toMatchObject({
+    required: ["groups"],
+  });
+});
+
+test("leaves WebMCP optional when the API is unavailable", () => {
+  const dependencies = makeDependencies();
+  expect(registerWebMcpTools(undefined, dependencies.dependencies)).toBe(false);
+});
+
+test("validates inputs, enforces group IDs, and cancels writes without changing storage", async () => {
+  const setup = makeDependencies();
+  setup.confirmAnswers.push(false, false, false);
+  const registrar = collectTools();
+  registerWebMcpTools(registrar.registrar, setup.dependencies);
+  const tools = registrar.tools;
+  const before = structuredClone(setup.groups);
+
+  await expect(
+    tools
+      .get("create_group")
+      ?.execute(
+        { name: "Invalid", currency: "US", memberNames: ["Alex"] },
+        { signal: new AbortController().signal },
+      ),
+  ).rejects.toThrow("three-letter currency code");
+  await expect(
+    tools
+      .get("add_member")
+      ?.execute(
+        { groupId: "outside-group", name: "Taylor" },
+        { signal: new AbortController().signal },
+      ),
+  ).rejects.toThrow("Choose a saved group");
+  await expect(
+    tools
+      .get("add_member")
+      ?.execute(
+        { groupId: "group-1", name: "   " },
+        { signal: new AbortController().signal },
+      ),
+  ).rejects.toThrow("Enter a person's name");
+  expect(setup.confirmations).toEqual([]);
+
+  await expect(
+    tools
+      .get("create_group")
+      ?.execute(
+        { name: "Cancelled", currency: "EUR", memberNames: ["Alex"] },
+        { signal: new AbortController().signal },
+      ),
+  ).resolves.toEqual({ status: "cancelled" });
+  await expect(
+    tools
+      .get("add_member")
+      ?.execute(
+        { groupId: "group-1", name: "Taylor" },
+        { signal: new AbortController().signal },
+      ),
+  ).resolves.toEqual({ status: "cancelled" });
+  expect(setup.groups).toEqual(before);
+  expect(setup.writes).toEqual([]);
+
+  setup.updateActions.ready = true;
+  await expect(
+    tools
+      .get("apply_update")
+      ?.execute({}, { signal: new AbortController().signal }),
+  ).resolves.toEqual({ status: "cancelled" });
+  expect(setup.updateCalls).toEqual([]);
+});
+
+test("returns minimal group data and routes accepted operations through shared commands", async () => {
+  const setup = makeDependencies();
+  setup.confirmAnswers.push(true, true, true);
+  setup.updateActions.ready = true;
+  const registrar = collectTools();
+  registerWebMcpTools(registrar.registrar, setup.dependencies);
+  const invoke = async (name: string, input: Record<string, unknown> = {}) =>
+    registrar.tools.get(name)?.execute(input, {
+      signal: new AbortController().signal,
+    });
+
+  await expect(invoke("list_groups")).resolves.toEqual({
+    groups: [
+      {
+        id: "group-1",
+        name: "Weekend",
+        currency: "EUR",
+        memberCount: 1,
+      },
+    ],
+  });
+  const created = await invoke("create_group", {
+    name: "Work trip",
+    currency: "USD",
+    memberNames: ["Sam"],
+  });
+  expect(created).toMatchObject({ status: "created", groupId: "group-2" });
+  await expect(
+    invoke("add_member", { groupId: "group-1", name: "Taylor" }),
+  ).resolves.toEqual({ status: "added", groupId: "group-1", memberCount: 2 });
+  await expect(invoke("navigate_home")).resolves.toEqual({ success: true });
+  await expect(invoke("check_updates")).resolves.toEqual({
+    status: "up-to-date",
+  });
+  await expect(invoke("apply_update")).resolves.toEqual({ status: "applying" });
+
+  expect(setup.groups.map(({ id, members }) => [id, members.length])).toEqual([
+    ["group-1", 2],
+    ["group-2", 1],
+  ]);
+  expect(setup.writes).toEqual(["create:group-2", "add:group-1"]);
+  expect(setup.homeNavigations).toBe(1);
+  expect(setup.updateCalls).toEqual(["check", "apply"]);
+  expect(setup.confirmations).toEqual([
+    "Create “Work trip” in USD with Sam?",
+    "Add “Taylor” to “Weekend” (EUR)?",
+    "Apply the ready update and reload CashSplitter?",
+  ]);
+});
+
+test("uses the IndexedDB repository for validated, group-scoped tools", async () => {
+  const repository = createGroupRepository(new IDBFactory());
+  const registrar = collectTools();
+  let id = 0;
+  registerWebMcpTools(registrar.registrar, {
+    repository,
+    factories: () => ({
+      createId: () => `record-${id++}`,
+      now: () => "2026-03-22T00:00:00.000Z",
+    }),
+    confirm: () => true,
+    navigateHome: () => undefined,
+    updateActions: () => null,
+  });
+  const invoke = async (name: string, input: Record<string, unknown> = {}) =>
+    registrar.tools.get(name)?.execute(input, {
+      signal: new AbortController().signal,
+    });
+
+  const created = await invoke("create_group", {
+    name: "Scoped trip",
+    currency: "EUR",
+    memberNames: ["Alex"],
+  });
+  expect(created).toMatchObject({ status: "created", groupId: "record-0" });
+  await expect(
+    invoke("add_member", { groupId: "another-group", name: "Sam" }),
+  ).rejects.toThrow("Choose a saved group");
+  await expect(
+    invoke("add_member", { groupId: "record-0", name: "Sam" }),
+  ).resolves.toMatchObject({ status: "added", memberCount: 2 });
+  await expect(repository.listGroups()).resolves.toMatchObject([
+    {
+      id: "record-0",
+      name: "Scoped trip",
+      members: [{ name: "Alex" }, { name: "Sam" }],
+    },
+  ]);
+});
+
+test("keeps the manual group flow usable when document.modelContext is absent", async ({
+  page,
+}) => {
+  await page.goto("./");
+  const webmcpAvailable = await page.evaluate(
+    () => "modelContext" in document && Boolean(document.modelContext),
+  );
+  test.skip(webmcpAvailable, "This browser exposes WebMCP.");
+
+  await page.getByLabel("Group name").fill("Manual fallback");
+  await page.getByLabel("People, one name per line").fill("Alex");
+  await page.getByRole("button", { name: "Create group" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Manual fallback" }),
+  ).toBeVisible();
+  await page.getByLabel("Add a person").fill("Sam");
+  await page.getByRole("button", { name: "Add person" }).click();
+  await expect(page.getByRole("listitem")).toHaveCount(2);
+});
+
+test("smoke-tests tool registration when the browser supports WebMCP", async ({
+  page,
+}) => {
+  await page.goto("./");
+  const supported = await page.evaluate(() => {
+    const modelContext = (
+      document as Document & {
+        modelContext?: { getTools?: () => Promise<Array<{ name: string }>> };
+      }
+    ).modelContext;
+    return Boolean(modelContext?.getTools);
+  });
+  test.skip(!supported, "This browser does not support WebMCP.");
+
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const modelContext = (
+          document as Document & {
+            modelContext?: {
+              getTools?: () => Promise<Array<{ name: string }>>;
+            };
+          }
+        ).modelContext;
+        return (
+          (await modelContext?.getTools?.())?.map(({ name }) => name) ?? []
+        );
+      }),
+    )
+    .toEqual(
+      expect.arrayContaining([
+        "list_groups",
+        "create_group",
+        "add_member",
+        "navigate_home",
+        "check_updates",
+        "apply_update",
+      ]),
+    );
+});
+
+function makeDependencies() {
+  const groups: GroupSummary[] = [
+    {
+      id: "group-1",
+      name: "Weekend",
+      currency: "EUR",
+      minorUnitDigits: 2,
+      members: [{ id: "member-1", name: "Alex" }],
+    },
+  ];
+  const writes: string[] = [];
+  const confirmations: string[] = [];
+  const confirmAnswers: boolean[] = [];
+  const updateCalls: string[] = [];
+  let nextGroup = 2;
+  let nextMember = 2;
+  let homeNavigations = 0;
+  const updateActions: UpdateToolActions & { ready: boolean } = {
+    ready: false,
+    checkForUpdates: async () => {
+      updateCalls.push("check");
+      return "up-to-date";
+    },
+    hasReadyUpdate: () => updateActions.ready,
+    applyUpdate: () => {
+      updateCalls.push("apply");
+      return true;
+    },
+  };
+  let factoryId = 0;
+  const repository: GroupRepository = {
+    listGroups: async () => structuredClone(groups),
+    createGroup: async (details: GroupDetails) => {
+      const id = `group-${nextGroup++}`;
+      groups.push({
+        id,
+        name: details.name,
+        currency: details.currency,
+        minorUnitDigits: details.minorUnitDigits,
+        members: details.memberNames.map((name) => ({
+          id: `member-${nextMember++}`,
+          name,
+        })),
+      });
+      writes.push(`create:${id}`);
+      return id;
+    },
+    addMembers: async (groupId, names) => {
+      const group = groups.find((candidate) => candidate.id === groupId);
+      if (!group) throw new Error("Group not found");
+      group.members.push(
+        ...names.map((name) => ({ id: `member-${nextMember++}`, name })),
+      );
+      writes.push(`add:${groupId}`);
+    },
+  };
+
+  return {
+    groups,
+    writes,
+    confirmations,
+    confirmAnswers,
+    updateActions,
+    updateCalls,
+    get homeNavigations() {
+      return homeNavigations;
+    },
+    dependencies: {
+      repository,
+      factories: () => ({
+        createId: () => `generated-${factoryId++}`,
+        now: () => "2026-03-22T00:00:00.000Z",
+      }),
+      confirm: (message: string) => {
+        confirmations.push(message);
+        return confirmAnswers.shift() ?? false;
+      },
+      navigateHome: () => {
+        homeNavigations += 1;
+      },
+      updateActions: () => updateActions,
+    },
+  };
+}
+
+function collectTools() {
+  const tools = new Map<string, RegisteredTool>();
+  const registrar: ModelContextRegistrar = {
+    registerTool: (tool) => tools.set(tool.name, tool),
+  };
+  return { tools, registrar };
+}
