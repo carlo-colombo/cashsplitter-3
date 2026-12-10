@@ -95,7 +95,7 @@ async function readRecords(
 
 function openDatabase(databaseFactory: IDBFactory): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = databaseFactory.open(databaseName, 1);
+    const request = databaseFactory.open(databaseName, 2);
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(recordStoreName)) {
         request.result.createObjectStore(recordStoreName, { keyPath: "id" });

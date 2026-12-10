@@ -9,7 +9,7 @@ import {
 } from "../domain/groups";
 
 const databaseName = "cashsplitter";
-const databaseVersion = 1;
+const databaseVersion = 2;
 const recordStoreName = "records";
 
 export type GroupRepository = {
@@ -134,7 +134,13 @@ export function createGroupRepository(
             });
           }
         };
-        request.onsuccess = () => resolve(request.result);
+        request.onsuccess = () => {
+          request.result.onversionchange = () => {
+            request.result.close();
+            databasePromise = undefined;
+          };
+          resolve(request.result);
+        };
         request.onerror = () =>
           reject(request.error ?? new Error("Could not open browser storage."));
       });

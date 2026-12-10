@@ -54,7 +54,7 @@ async function readStoredRecords(page: Page) {
           member?: { id: string; name: string };
         }>
       >((resolve, reject) => {
-        const openRequest = indexedDB.open("cashsplitter", 1);
+        const openRequest = indexedDB.open("cashsplitter");
         openRequest.onerror = () => reject(openRequest.error);
         openRequest.onsuccess = () => {
           const database = openRequest.result;
