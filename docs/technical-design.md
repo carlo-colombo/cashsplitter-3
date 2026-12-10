@@ -1,6 +1,6 @@
 # CashSplitter 3 — Proposed technical design
 
-**Status:** planning recommendation only. This describes a path for implementation; it is not application code or a final stack lock.
+**Status:** planning document. Product/architecture choices recorded in [`decision-records.md`](./decision-records.md) are accepted; this is not application code.
 
 ## 1. Design goals
 
@@ -36,13 +36,13 @@ static/         HTML shell, manifest, icons, locally bundled assets
  docs/          product and technical decisions
 ```
 
-A small TypeScript SPA is the best fit with the existing Deno + Preact project and its separation of model, routes, storage, and tests. Hash-based routes are compatible with GitHub Pages project paths. Keep the final choice open until implementation starts; do not adopt HTMX/service-worker-as-server just because a prototype used it.
+Use Node.js, TypeScript, Preact, and Vite for the static SPA. Hash-based routes are compatible with GitHub Pages project paths. Keep domain logic separate from UI and storage; do not adopt HTMX/service-worker-as-server just because a prototype used it.
 
 ## 3. Domain and ledger model
 
 ### Group scope
 
-Every record has a `groupId`. Member IDs are stable opaque IDs scoped to a group. A domain command takes the group context and validates that all referenced payer, beneficiary, debtor, and creditor IDs are current members of that same group. Do not model people as global users shared among groups; that caused unnecessary coupling in an earlier prototype and is not required by the product.
+Every record has a `groupId`. Member IDs are stable opaque IDs scoped to a group. A domain command takes the group context and validates that all referenced payer, beneficiary, debtor, and creditor IDs belong to that same group. New expenses can use active members only; an archived member remains available for settling an outstanding balance. Do not model people as global users shared among groups; that caused unnecessary coupling in an earlier prototype and is not required by the product.
 
 A group uses one currency initially. Keep currency metadata on the group and all monetary amounts in integer minor units. Currency conversion and mixed-currency accounting are out of scope.
 
@@ -56,11 +56,11 @@ Suggested financial record types:
 - `SettlementPosted`: payer/debtor, recipient/creditor, amount, and balanced postings.
 - `TransactionReversed`: reference to the original record and inverse postings; optional replacement is a separate new expense/settlement.
 
-Group creation and member addition are also append-only records. A later member removal must not remove historical records or account references.
+Group creation, member addition, and member archival are also append-only records. Archiving preserves historical references; re-adding a person restores the same member ID.
 
 ### Double-entry rule
 
-Each financial event is committed with its journal postings atomically. Use explicit debit/credit legs against member ledger accounts (or a precisely documented equivalent). For an expense, debits represent beneficiaries' shares and credits represent payers' contributions; the sums must match the expense total. For a settlement, post equal-and-opposite legs to the two members. Enforce:
+Each financial event is committed with its journal postings atomically. Use member subledger accounts. For an expense, debit each beneficiary's share and credit each payer's contribution; the sums must match the expense total. Define net position as `credits - debits`, where positive means the group owes the member. For a settlement from debtor to creditor, debit the creditor and credit the debtor by the same amount. Enforce:
 
 ```text
 sum(debits) == sum(credits)
@@ -85,7 +85,7 @@ Make allocation a pure domain function. Inputs are integer minor units, stable m
 - Use explicit database schema versions and tested migrations. If projections are added for performance, they are disposable/rebuildable from the immutable log.
 - Cache only the static shell and locally bundled runtime dependencies in a versioned service-worker cache. Do not put mutable financial data in Cache Storage.
 - Make first-load network requirements explicit. Test initial install, then offline reload and core actions. Avoid CDN dependencies for essential UI or logic.
-- Provide an installable PWA manifest with app names, 192px/512px icons (including a maskable icon), standalone display, and `start_url`/`scope` under `/cashsplitter-3/`. Serve over HTTPS. Verify install behavior in a supported Android browser; installation UX and eligibility vary by browser/version.
+- Provide an installable PWA manifest with app names, 192px/512px icons (including a maskable icon), standalone display, and `start_url`/`scope` under `/cashsplitter-3/`. Serve over HTTPS. Verify installation in current stable Chrome on Android; installation UX and eligibility can vary by version.
 - Use hash routes or another GitHub Pages-safe route strategy; configure the correct `/cashsplitter-3/` base path in manifest, service-worker registration, and assets.
 
 ## 6. Portable share format and merge
@@ -107,14 +107,14 @@ The actual payload schema must be defined and validated during implementation. D
 
 Import flow:
 
-1. Parse with size/shape limits and validate format, schema, group ID, record IDs, member references, integer amounts, and balanced postings.
+1. Parse and validate format, schema, group ID, record IDs, member references, integer amounts, and balanced postings. Do not impose a fixed file-size or record-count cap; if browser/device resources prevent parsing or preview, show a clear failure before any write.
 2. Compare with local records for that group. Identical ID+content records are duplicates; missing records are candidates to append; same ID with different content or invalid dependency/order is a blocking conflict.
 3. Display counts and relevant conflict details without changing IndexedDB.
 4. On explicit confirmation, append the validated additions in one IndexedDB transaction. Cancel or any validation failure leaves storage unchanged.
 
 Use `navigator.share({ files })` when file sharing is supported and the platform accepts the file; feature-detect the API and `canShare`. Otherwise offer a downloaded bundle. Import uses a file input on every platform.
 
-For supported Android browsers, declare a Web Share Target in the web app manifest for CashSplitter JSON bundle files. For example:
+For current stable Chrome on Android, declare a Web Share Target in the web app manifest for CashSplitter JSON bundle files. For example:
 
 ```json
 {
@@ -129,7 +129,7 @@ For supported Android browsers, declare a Web Share Target in the web app manife
 }
 ```
 
-Keep the action inside the deployed app scope and adjust it with the Pages base path. GitHub Pages cannot process a dynamic POST itself, so the active service worker must intercept this one target request before it reaches the static host, persist the received file as a pending import in IndexedDB, then open the app's import-preview route. The page performs normal bundle validation and preview; the service worker must not apply ledger changes. Keep the pending file until the user confirms or cancels, then remove it; never put file contents in a URL. This is a narrow ingress exception to the shell-cache-only worker design. Verify this flow on an installed Android browser because share-target behavior and support vary by browser/version. The in-app picker remains the fallback.
+Keep the action inside the deployed app scope and adjust it with the Pages base path. GitHub Pages cannot process a dynamic POST itself, so the active service worker must intercept this one target request before it reaches the static host, persist the received file as a pending import in IndexedDB, then open the app's import-preview route. The page performs normal bundle validation and preview; the service worker must not apply ledger changes. Keep the pending file until the user confirms or cancels, then remove it; never put file contents in a URL. This is a narrow ingress exception to the shell-cache-only worker design. Verify this flow on an installed current stable Chrome on Android. The in-app picker remains the fallback on all platforms.
 
 Do not put sensitive expense data into a public URL. Imported files are untrusted: escaping at UI boundaries and strict validation are mandatory.
 
@@ -139,7 +139,7 @@ Use three explicit layers; tests at one layer do not replace the others:
 
 1. **Unit:** test one function or object at a time. Cover split allocation, rounding/remainders, membership validation, journal balancing, zero-sum balances, reversals, and import validation. Keep domain logic deterministic.
 2. **Integration:** test a composition of functions or a boundary between layers using the real dependency where practical. Examples: repository + IndexedDB transaction atomicity/migrations; import validation + merge planning + IndexedDB commit; event projection + ledger functions. Verify persistence, rollback/no-write behavior, and append-only guarantees.
-3. **End-to-end:** run the full application in a real browser with Playwright (recommended), Cypress, or an equivalent. Cover every user-visible flow: group and member management; each expense split method and multiple payers; settlements and corrections; export/share fallback; import preview, confirm, cancel, duplicates, and conflicts; Android share-target POST ingress; reload persistence; offline use after install; narrow viewport; and GitHub Pages base path. Add an installed-PWA smoke test on a supported Android browser/device for manifest installation and receiving a bundle from the system share sheet; browser automation alone may not reproduce OS-level integration.
+3. **End-to-end:** run the full application in a real browser with Playwright (recommended), Cypress, or an equivalent. Cover every user-visible flow: group and member management; each expense split method and multiple payers; settlements and corrections; export/share fallback; import preview, confirm, cancel, duplicates, and conflicts; Android share-target POST ingress; reload persistence; offline use after install; narrow viewport; and GitHub Pages base path. Add an installed-PWA smoke test on current stable Chrome for Android for manifest installation and receiving a bundle from the system share sheet; browser automation alone may not reproduce OS-level integration.
 
 Use dependency injection and inversion of control at clear boundaries: pass storage, clock, ID generation, and platform capabilities into the domain/application composition rather than reading or replacing globals deep in logic. Wire production implementations once at the app composition root. Do not monkey-patch dependencies or globals in tests. Unit tests may supply small explicit fakes through injected interfaces; integration tests should use the real IndexedDB adapter, and end-to-end tests should exercise the running application rather than mock its internal layers. Add an abstraction only when it creates a real boundary, not just to satisfy a test.
 
@@ -159,15 +159,8 @@ A GitHub Actions workflow should:
 
 Deploy only the generated static artifact, not repository source/test files. Test the project-site base URL (`https://<owner>.github.io/cashsplitter-3/`) and service-worker scope. Keep dependency versions pinned and workflow permissions minimal.
 
-## 9. Risks and open decisions before coding
+## 9. Accepted decisions and remaining risks
 
-The owner decision prompts and recommendations are recorded in [`decision-records.md`](./decision-records.md). All records are proposed and awaiting your answers:
+The owner decisions are recorded in [`decision-records.md`](./decision-records.md): member subledger ledger model; Node + TypeScript + Preact + Vite; order-independent records with timestamps as metadata; no fixed import size/count limit with all-or-nothing merge; archive members; and current stable Chrome on Android as the share-target acceptance platform.
 
-- ADR-001: ledger account model and debit/credit sign convention.
-- ADR-002: app/build stack.
-- ADR-003: cross-device record metadata and deterministic replay.
-- PDR-001: import size limit and all-or-nothing versus partial conflict handling.
-- PDR-002: member removal/archive behavior.
-- ADR-004: supported Android browser target for install and share-target receipt.
-
-After you answer, record the accepted options here and align the functional and technical specs before implementation begins.
+Remaining risk: with no fixed import cap, very large files may exceed a phone browser's available memory or processing time. Import validation and preview must complete before writes; any parse/resource failure must leave local data unchanged and explain the failure.

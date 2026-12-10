@@ -10,7 +10,7 @@ A mobile-first, offline-first web app for a trusted group of friends or family t
 
 - A person creates a group with a name and a currency.
 - The creator adds one or more participants. Each participant gets a stable ID within the group; display names are not identity credentials.
-- People can be added to an existing group. Removing a person, if later supported, must not invalidate historical ledger records.
+- People can be added to an existing group and archived without deleting history. Archived members cannot be selected for new expenses, remain visible in history, and can settle an outstanding balance. Re-adding an archived member restores the same member ID.
 - A user can open a group, see its participants, expenses, activity, and calculated balances.
 - Groups and participants are stored on the current device. There are no accounts, central group directory, or automatic cloud sync.
 
@@ -40,16 +40,17 @@ Validation rejects zero/negative totals, empty payers or beneficiaries, non-fini
 
 - A user can share a group's portable data bundle using the Web Share API where supported. Share only after an explicit user action; the user sees which group/data is being shared.
 - The bundle contains a format identifier and version, stable group ID, group metadata, stable member IDs, and append-only records needed to reconstruct the ledger. It contains no secrets or account credentials.
-- On supported Android browsers, the installed PWA is registered as a share target for CashSplitter bundle files. Choosing CashSplitter from Android's share sheet opens the import preview for the received file; the app never imports automatically.
-- If file sharing or share-target registration is unsupported or unavailable, provide an explicit download/export fallback and an in-app file picker for import. Share-target availability depends on the browser and install state; it is not guaranteed on every Android browser.
+- On current stable Chrome for Android, the installed PWA is registered as a share target for CashSplitter bundle files. Choosing CashSplitter from Android's share sheet opens the import preview for the received file; the app never imports automatically.
+- If file sharing or share-target registration is unsupported or unavailable, provide an explicit download/export fallback and an in-app file picker for import. Other Android browsers retain the file-picker path but are not promised share-target support.
 - Importing a new group creates a local copy. Importing a bundle for a group already on the device opens a **preview before any write**.
 - The preview reports records to add, already-present records to skip, and conflicts/errors. Matching immutable IDs with identical canonical content are duplicates. Same ID with different content, invalid group/member references, invalid amounts, unsupported versions, or unbalanced transactions block the merge; never silently overwrite local records.
 - On confirmation, append only validated, missing records. The operation must be idempotent: importing the same bundle again adds no duplicates and does not change balances.
+- There is no fixed file-size or record-count cap. If browser/device resources prevent parsing or preview, report the failure and leave local data unchanged; never silently truncate or partially import.
 - Web Share and local file transfer do not authenticate a sender. A trusted-group member must review the preview. A checksum may detect accidental corruption but must not be presented as proof of authorship or protection from tampering.
 
 ## 6. Offline and privacy behavior
 
-- The PWA is installable on Android from a supported browser over HTTPS, with an app manifest, suitable icons, standalone display, and an offline-capable app shell.
+- The PWA is installable on current stable Chrome for Android over HTTPS, with an app manifest, suitable icons, standalone display, and an offline-capable app shell.
 - After first successful installation/load, core group, expense, balance, export, and import flows work without a network connection.
 - User data remains in browser storage on that device unless the user exports it. Explain that browser storage can be cleared and that a shared export contains names and financial details.
 - Static runtime dependencies must be available offline; a CDN-only dependency is not acceptable for the core shell.
@@ -74,7 +75,7 @@ Validation rejects zero/negative totals, empty payers or beneficiaries, non-fini
 6. Export a group, transfer/import it on another browser, preview a same-group merge, confirm it, and verify duplicate re-import is a no-op.
 7. Reject malformed or conflicting import bundles before storage changes; verify canceling the preview also changes nothing.
 8. Create, add an expense, reload, and view balances with the browser offline after app assets have been cached.
-9. Install the PWA on a supported Android browser and share a valid CashSplitter bundle to it from the Android share sheet; the app opens an import preview without writing data until confirmation.
+9. Install the PWA on current stable Chrome for Android and share a valid CashSplitter bundle to it from the Android share sheet; the app opens an import preview without writing data until confirmation.
 10. Run automated unit, integration, and browser tests in GitHub Actions; deploy to GitHub Pages only after the required checks pass.
 11. Cover every user flow end-to-end in readable browser scenarios, including group/member management, each split method, corrections/settlements, share/export, Android share-target receipt, import preview/confirm/cancel/conflict handling, and offline use.
 12. Exercise the primary flows at a phone-sized viewport and verify keyboard/accessibility behavior.
