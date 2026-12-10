@@ -4,6 +4,7 @@ import {
   type ModelContextRegistrar,
   registerWebMcpTools,
 } from "../src/application/webmcp";
+import type { ExpensePostedRecord } from "../src/domain/expenses";
 import type { GroupDetails, GroupSummary } from "../src/domain/groups";
 import type { UpdateToolActions } from "../src/pwa/update-actions";
 import type { GroupRepository } from "../src/storage/groups";
@@ -46,11 +47,12 @@ test("registers scoped schemas and safety hints through the injected registrar",
   expect(settled).toBe(false);
   finishRegistration();
   expect(await registration).toBe(true);
-  expect(await readiness[0]).toHaveLength(6);
+  expect(await readiness[0]).toHaveLength(7);
   expect(registrations.map(({ tool }) => tool.name)).toEqual([
     "list_groups",
     "create_group",
     "add_member",
+    "post_equal_expense",
     "navigate_home",
     "check_updates",
     "apply_update",
@@ -76,6 +78,9 @@ test("registers scoped schemas and safety hints through the injected registrar",
   expect(tools.get("add_member")?.annotations).toEqual({
     consequentialHint: true,
   });
+  expect(tools.get("post_equal_expense")?.annotations).toEqual({
+    consequentialHint: true,
+  });
   expect(tools.get("apply_update")?.annotations).toEqual({
     consequentialHint: true,
   });
@@ -85,6 +90,13 @@ test("registers scoped schemas and safety hints through the injected registrar",
   });
   expect(tools.get("add_member")?.inputSchema).toMatchObject({
     required: ["groupId", "name"],
+    additionalProperties: false,
+  });
+  expect(tools.get("post_equal_expense")?.inputSchema).toMatchObject({
+    properties: {
+      amount: { type: "string", pattern: "^[0-9]+([.][0-9]+)?$" },
+    },
+    required: ["groupId", "description", "amount", "date", "payerId"],
     additionalProperties: false,
   });
   expect(tools.get("list_groups")?.outputSchema).toMatchObject({
@@ -114,7 +126,7 @@ test("catches asynchronous registration failures without rejecting", async () =>
 
 test("validates inputs, enforces group IDs, and cancels writes without changing storage", async () => {
   const setup = makeDependencies();
-  setup.confirmAnswers.push(false, false, false);
+  setup.confirmAnswers.push(false, false, false, false);
   const registrar = collectTools();
   await registerWebMcpTools(registrar.registrar, setup.dependencies);
   const tools = registrar.tools;
@@ -162,7 +174,44 @@ test("validates inputs, enforces group IDs, and cancels writes without changing 
         { signal: new AbortController().signal },
       ),
   ).resolves.toEqual({ status: "cancelled" });
+  await expect(
+    tools.get("post_equal_expense")?.execute(
+      {
+        groupId: "group-1",
+        description: "Dinner",
+        amount: "10.00",
+        date: "2026-03-22",
+        payerId: "member-1",
+      },
+      { signal: new AbortController().signal },
+    ),
+  ).resolves.toEqual({ status: "cancelled" });
+  await expect(
+    tools.get("post_equal_expense")?.execute(
+      {
+        groupId: "group-1",
+        description: "Dinner",
+        amount: "10.00",
+        date: "2026-03-22",
+        payerId: "outside-group-member",
+      },
+      { signal: new AbortController().signal },
+    ),
+  ).rejects.toThrow("Choose a payer from this group");
+  await expect(
+    tools.get("post_equal_expense")?.execute(
+      {
+        groupId: "outside-group",
+        description: "Dinner",
+        amount: "10.00",
+        date: "2026-03-22",
+        payerId: "member-1",
+      },
+      { signal: new AbortController().signal },
+    ),
+  ).rejects.toThrow("Choose a saved group");
   expect(setup.groups).toEqual(before);
+  expect(setup.expenses).toEqual([]);
   expect(setup.writes).toEqual([]);
 
   setup.updateActions.ready = true;
@@ -176,7 +225,7 @@ test("validates inputs, enforces group IDs, and cancels writes without changing 
 
 test("returns minimal group data and routes accepted operations through shared commands", async () => {
   const setup = makeDependencies();
-  setup.confirmAnswers.push(true, true, true);
+  setup.confirmAnswers.push(true, true, true, true);
   setup.updateActions.ready = true;
   const registrar = collectTools();
   await registerWebMcpTools(registrar.registrar, setup.dependencies);
@@ -204,6 +253,15 @@ test("returns minimal group data and routes accepted operations through shared c
   await expect(
     invoke("add_member", { groupId: "group-1", name: "Taylor" }),
   ).resolves.toEqual({ status: "added", groupId: "group-1", memberCount: 2 });
+  await expect(
+    invoke("post_equal_expense", {
+      groupId: "group-1",
+      description: "Dinner",
+      amount: "10.00",
+      date: "2026-03-22",
+      payerId: "member-1",
+    }),
+  ).resolves.toMatchObject({ status: "posted" });
   await expect(invoke("navigate_home")).resolves.toEqual({ success: true });
   await expect(invoke("check_updates")).resolves.toEqual({
     status: "up-to-date",
@@ -214,12 +272,18 @@ test("returns minimal group data and routes accepted operations through shared c
     ["group-1", 2],
     ["group-2", 1],
   ]);
-  expect(setup.writes).toEqual(["create:group-2", "add:group-1"]);
+  expect(setup.writes).toEqual([
+    "create:group-2",
+    "add:group-1",
+    "expense:group-1",
+  ]);
   expect(setup.homeNavigations).toBe(1);
   expect(setup.updateCalls).toEqual(["check", "apply"]);
+  expect(setup.confirmations).toHaveLength(4);
   expect(setup.confirmations).toEqual([
     "Create “Work trip” in USD with Sam?",
     "Add “Taylor” to “Weekend” (EUR)?",
+    expect.stringContaining("Post “Dinner” to “Weekend”"),
     "Apply the ready update and reload CashSplitter?",
   ]);
 });
@@ -255,6 +319,17 @@ test("uses the IndexedDB repository for validated, group-scoped tools", async ()
   await expect(
     invoke("add_member", { groupId: "record-0", name: "Sam" }),
   ).resolves.toMatchObject({ status: "added", memberCount: 2 });
+  const savedGroup = (await repository.listGroups())[0];
+  await expect(
+    invoke("post_equal_expense", {
+      groupId: savedGroup.id,
+      description: "Lunch",
+      amount: "10.00",
+      date: "2026-03-22",
+      payerId: savedGroup.members[0].id,
+    }),
+  ).resolves.toMatchObject({ status: "posted" });
+  await expect(repository.listExpenses(savedGroup.id)).resolves.toHaveLength(1);
   await expect(repository.listGroups()).resolves.toMatchObject([
     {
       id: "record-0",
@@ -281,7 +356,9 @@ test("keeps the manual group flow usable when document.modelContext is absent", 
   ).toBeVisible();
   await page.getByLabel("Add a person").fill("Sam");
   await page.getByRole("button", { name: "Add person" }).click();
-  await expect(page.getByRole("listitem")).toHaveCount(2);
+  await expect(
+    page.getByRole("region", { name: "People" }).getByRole("listitem"),
+  ).toHaveCount(2);
 });
 
 test("smoke-tests tool registration when the browser supports WebMCP", async ({
@@ -318,6 +395,7 @@ test("smoke-tests tool registration when the browser supports WebMCP", async ({
         "list_groups",
         "create_group",
         "add_member",
+        "post_equal_expense",
         "navigate_home",
         "check_updates",
         "apply_update",
@@ -336,6 +414,7 @@ function makeDependencies() {
     },
   ];
   const writes: string[] = [];
+  const expenses: ExpensePostedRecord[] = [];
   const confirmations: string[] = [];
   const confirmAnswers: boolean[] = [];
   const updateCalls: string[] = [];
@@ -357,6 +436,14 @@ function makeDependencies() {
   let factoryId = 0;
   const repository: GroupRepository = {
     listGroups: async () => structuredClone(groups),
+    listExpenses: async (groupId) =>
+      structuredClone(
+        expenses.filter((expense) => expense.groupId === groupId),
+      ),
+    postExpense: async (record) => {
+      expenses.push(structuredClone(record));
+      writes.push(`expense:${record.groupId}`);
+    },
     createGroup: async (details: GroupDetails) => {
       const id = `group-${nextGroup++}`;
       groups.push({
@@ -385,6 +472,7 @@ function makeDependencies() {
   return {
     groups,
     writes,
+    expenses,
     confirmations,
     confirmAnswers,
     updateActions,

@@ -1,0 +1,293 @@
+import type { GroupMember, GroupSummary, Validation } from "./groups";
+
+export type ExpensePosting = {
+  memberId: string;
+  side: "debit" | "credit";
+  amount: number;
+};
+
+export type ExpenseAllocation = {
+  memberId: string;
+  amount: number;
+};
+
+export type ExpensePostedRecord = {
+  id: string;
+  groupId: string;
+  type: "expense-posted";
+  schemaVersion: 1;
+  recordedAt: string;
+  date: string;
+  description: string;
+  total: number;
+  currency: string;
+  minorUnitDigits: number;
+  payer: { memberId: string; amount: number };
+  allocations: ExpenseAllocation[];
+  allocationMethod: "equal";
+  postings: ExpensePosting[];
+};
+
+export type EqualExpenseInput = {
+  description: string;
+  amount: string;
+  date: string;
+  payerId: string;
+};
+
+export type ExpenseBalance = { memberId: string; balance: number };
+
+export function parseMinorUnits(
+  amount: string,
+  minorUnitDigits: number,
+): Validation<number> {
+  if (
+    !Number.isSafeInteger(minorUnitDigits) ||
+    minorUnitDigits < 0 ||
+    minorUnitDigits > 20
+  ) {
+    return {
+      success: false,
+      errors: ["The group's currency precision is invalid."],
+    };
+  }
+
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(amount.trim());
+  const fraction = match?.[2];
+  if (
+    !match ||
+    (fraction !== undefined &&
+      (minorUnitDigits === 0 || fraction.length > minorUnitDigits))
+  ) {
+    return {
+      success: false,
+      errors: [
+        `Enter a positive amount with up to ${minorUnitDigits} decimal places.`,
+      ],
+    };
+  }
+
+  const whole = match[1].replace(/^0+(?=\d)/, "");
+  const fractionUnits = BigInt(
+    (fraction ?? "").padEnd(minorUnitDigits, "0") || "0",
+  );
+  const total = BigInt(whole) * 10n ** BigInt(minorUnitDigits) + fractionUnits;
+  if (total <= 0n) {
+    return { success: false, errors: ["Enter an amount greater than zero."] };
+  }
+  if (total > BigInt(Number.MAX_SAFE_INTEGER)) {
+    return {
+      success: false,
+      errors: ["Enter an amount within the safe integer range."],
+    };
+  }
+  return { success: true, value: Number(total) };
+}
+
+export function splitEqual(
+  total: number,
+  memberIds: readonly string[],
+): Validation<ExpenseAllocation[]> {
+  if (!Number.isSafeInteger(total) || total <= 0) {
+    return {
+      success: false,
+      errors: ["Expense total must be a positive safe integer."],
+    };
+  }
+  if (
+    memberIds.length === 0 ||
+    memberIds.some((memberId) => !memberId.trim()) ||
+    new Set(memberIds).size !== memberIds.length
+  ) {
+    return {
+      success: false,
+      errors: ["Choose unique members to share the expense."],
+    };
+  }
+
+  const sortedIds = [...memberIds].sort(compareIds);
+  const base = Math.floor(total / sortedIds.length);
+  const remainder = total % sortedIds.length;
+  return {
+    success: true,
+    value: sortedIds.map((memberId, index) => ({
+      memberId,
+      amount: base + (index < remainder ? 1 : 0),
+    })),
+  };
+}
+
+export function createEqualExpenseRecord(
+  input: EqualExpenseInput,
+  group: GroupSummary,
+  factories: { createId: () => string; now: () => string },
+): Validation<ExpensePostedRecord> {
+  const errors: string[] = [];
+  const description = input.description.trim();
+  if (!description) errors.push("Enter an expense description.");
+  if (!isExpenseDate(input.date)) errors.push("Enter a valid expense date.");
+
+  const total = parseMinorUnits(input.amount, group.minorUnitDigits);
+  if (!total.success) errors.push(...total.errors);
+
+  const payer = group.members.find((member) => member.id === input.payerId);
+  if (!payer) errors.push("Choose a payer from this group.");
+
+  if (errors.length > 0 || !total.success || !payer) {
+    return { success: false, errors };
+  }
+
+  const allocations = splitEqual(
+    total.value,
+    group.members.map((member) => member.id),
+  );
+  if (!allocations.success) return allocations;
+
+  const record: ExpensePostedRecord = {
+    id: factories.createId(),
+    groupId: group.id,
+    type: "expense-posted",
+    schemaVersion: 1,
+    recordedAt: factories.now(),
+    date: input.date,
+    description,
+    total: total.value,
+    currency: group.currency,
+    minorUnitDigits: group.minorUnitDigits,
+    payer: { memberId: payer.id, amount: total.value },
+    allocations: allocations.value,
+    allocationMethod: "equal",
+    postings: [
+      ...allocations.value
+        .filter((allocation) => allocation.amount > 0)
+        .map((allocation) => ({
+          memberId: allocation.memberId,
+          side: "debit" as const,
+          amount: allocation.amount,
+        })),
+      { memberId: payer.id, side: "credit", amount: total.value },
+    ],
+  };
+  return { success: true, value: record };
+}
+
+export function projectExpenseBalances(
+  records: readonly ExpensePostedRecord[],
+  groupId: string,
+  members: readonly GroupMember[],
+): Validation<ExpenseBalance[]> {
+  const memberIds = new Set(members.map((member) => member.id));
+  if (
+    memberIds.size !== members.length ||
+    members.some(({ id }) => !id.trim())
+  ) {
+    return { success: false, errors: ["Group member IDs must be unique."] };
+  }
+
+  const balances = new Map(members.map(({ id }) => [id, 0]));
+  const errors: string[] = [];
+  for (const record of records) {
+    if (
+      record.type !== "expense-posted" ||
+      record.schemaVersion !== 1 ||
+      record.groupId !== groupId
+    ) {
+      errors.push("Expense history contains a record outside this group.");
+      continue;
+    }
+
+    let debits = 0n;
+    let credits = 0n;
+    for (const posting of record.postings) {
+      if (!memberIds.has(posting.memberId)) {
+        errors.push("Expense history references a person outside this group.");
+        continue;
+      }
+      if (!Number.isSafeInteger(posting.amount) || posting.amount <= 0) {
+        errors.push("Expense history contains an invalid posting amount.");
+        continue;
+      }
+      if (posting.side === "debit") debits += BigInt(posting.amount);
+      else if (posting.side === "credit") credits += BigInt(posting.amount);
+      else errors.push("Expense history contains an invalid posting side.");
+
+      const previous = balances.get(posting.memberId);
+      const next =
+        previous === undefined
+          ? undefined
+          : previous +
+            (posting.side === "credit" ? posting.amount : -posting.amount);
+      if (next === undefined || !Number.isSafeInteger(next)) {
+        errors.push("Projected member balance exceeds the safe integer range.");
+      } else {
+        balances.set(posting.memberId, next);
+      }
+    }
+    if (debits !== credits) {
+      errors.push("Expense history contains an unbalanced journal entry.");
+    }
+  }
+
+  if (
+    [...balances.values()].reduce(
+      (sum, balance) => sum + BigInt(balance),
+      0n,
+    ) !== 0n
+  ) {
+    errors.push("Group balances do not sum to zero.");
+  }
+  return errors.length > 0
+    ? { success: false, errors }
+    : {
+        success: true,
+        value: [...balances]
+          .map(([memberId, balance]) => ({ memberId, balance }))
+          .sort((left, right) => compareIds(left.memberId, right.memberId)),
+      };
+}
+
+export function formatMinorUnits(
+  amount: number,
+  minorUnitDigits: number,
+  currency: string,
+): string {
+  const divisor = 10n ** BigInt(minorUnitDigits);
+  const minor = BigInt(amount);
+  const whole = minor / divisor;
+  const fraction = (minor % divisor).toString().padStart(minorUnitDigits, "0");
+  const currencyParts = new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency,
+    minimumFractionDigits: minorUnitDigits,
+    maximumFractionDigits: minorUnitDigits,
+  }).formatToParts(0);
+  const formattedWhole = new Intl.NumberFormat(undefined, {
+    maximumFractionDigits: 0,
+  }).format(whole);
+  let replacedInteger = false;
+  return currencyParts
+    .map((part) => {
+      if (part.type === "integer") {
+        if (replacedInteger) return "";
+        replacedInteger = true;
+        return formattedWhole;
+      }
+      if (part.type === "group") return "";
+      if (part.type === "fraction") return fraction;
+      return part.value;
+    })
+    .join("");
+}
+
+function isExpenseDate(date: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const timestamp = Date.parse(`${date}T00:00:00.000Z`);
+  return (
+    Number.isFinite(timestamp) &&
+    new Date(timestamp).toISOString().slice(0, 10) === date
+  );
+}
+
+function compareIds(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}

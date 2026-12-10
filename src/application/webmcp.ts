@@ -1,9 +1,19 @@
-import type { GroupInput, RecordFactories } from "../domain/groups";
+import {
+  type EqualExpenseInput,
+  type ExpensePostedRecord,
+  formatMinorUnits,
+} from "../domain/expenses";
+import type {
+  GroupInput,
+  GroupSummary,
+  RecordFactories,
+} from "../domain/groups";
 import type {
   UpdateCheckResult,
   UpdateToolActions,
 } from "../pwa/update-actions";
 import type { GroupRepository } from "../storage/groups";
+import { postEqualExpenseCommand } from "./expenses";
 import { addMemberCommand, createGroupCommand } from "./groups";
 
 type JsonSchema = Record<string, unknown>;
@@ -221,6 +231,49 @@ function createWebMcpTools(dependencies: WebMcpDependencies): Tool[] {
   });
 
   register({
+    name: "post_equal_expense",
+    title: "Post an equal-split expense",
+    description:
+      "Post a group-scoped equal-split expense after showing the exact shares for confirmation.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        groupId: { type: "string", minLength: 1 },
+        description: { type: "string", minLength: 1 },
+        amount: { type: "string", pattern: "^[0-9]+([.][0-9]+)?$" },
+        date: { type: "string", format: "date" },
+        payerId: { type: "string", minLength: 1 },
+      },
+      required: ["groupId", "description", "amount", "date", "payerId"],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["posted", "cancelled"] },
+        recordId: { type: "string" },
+      },
+      required: ["status"],
+      additionalProperties: false,
+    },
+    annotations: { consequentialHint: true },
+    execute: async (input) => {
+      const { groupId, ...expense } = parseExpenseInput(input);
+      const result = await postEqualExpenseCommand(
+        dependencies.repository,
+        groupId,
+        expense,
+        dependencies.factories(),
+        (record, group) =>
+          dependencies.confirm(expenseConfirmation(record, group)),
+      );
+      if (!result.success) throw new Error(result.errors.join(" "));
+      if ("cancelled" in result) return { status: "cancelled" };
+      return { status: "posted", recordId: result.value };
+    },
+  });
+
+  register({
     name: "navigate_home",
     title: "Go to groups",
     description: "Return to the saved-groups list without changing group data.",
@@ -316,6 +369,41 @@ function parseGroupInput(input: Record<string, unknown>): GroupInput {
     currency: input.currency,
     memberNames: input.memberNames,
   };
+}
+
+function parseExpenseInput(
+  input: Record<string, unknown>,
+): EqualExpenseInput & { groupId: string } {
+  if (
+    typeof input.groupId !== "string" ||
+    typeof input.description !== "string" ||
+    typeof input.amount !== "string" ||
+    typeof input.date !== "string" ||
+    typeof input.payerId !== "string"
+  ) {
+    throw new Error("Provide a group, description, amount, date, and payer.");
+  }
+  return {
+    groupId: input.groupId,
+    description: input.description,
+    amount: input.amount,
+    date: input.date,
+    payerId: input.payerId,
+  };
+}
+
+function expenseConfirmation(
+  record: ExpensePostedRecord,
+  group: GroupSummary,
+): string {
+  const names = new Map(group.members.map(({ id, name }) => [id, name]));
+  const shares = record.allocations
+    .map(
+      ({ memberId, amount }) =>
+        `${names.get(memberId)}: ${formatMinorUnits(amount, record.minorUnitDigits, record.currency)}`,
+    )
+    .join(", ");
+  return `Post “${record.description}” to “${group.name}” on ${record.date} for ${formatMinorUnits(record.total, record.minorUnitDigits, record.currency)}. Paid by ${names.get(record.payer.memberId)}. Equal shares: ${shares}.`;
 }
 
 function parseMemberInput(input: Record<string, unknown>): {

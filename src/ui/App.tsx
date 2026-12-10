@@ -4,9 +4,11 @@ import {
   type ModelContextRegistrar,
   registerWebMcpTools,
 } from "../application/webmcp";
+import type { ExpensePostedRecord } from "../domain/expenses";
 import type { GroupSummary, RecordFactories } from "../domain/groups";
 import type { UpdateToolActions } from "../pwa/update-actions";
 import type { GroupRepository } from "../storage/groups";
+import { ExpensePanel } from "./ExpensePanel";
 import { UpdatePanel } from "./UpdatePanel";
 
 export function App({
@@ -18,6 +20,10 @@ export function App({
 }) {
   const [groups, setGroups] = useState<GroupSummary[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const [expenseRecords, setExpenseRecords] = useState<ExpensePostedRecord[]>(
+    [],
+  );
+  const [expenseGroupId, setExpenseGroupId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [saveError, setSaveError] = useState("");
@@ -40,6 +46,31 @@ export function App({
     window.addEventListener("scroll", updateWelcome, { passive: true });
     return () => window.removeEventListener("scroll", updateWelcome);
   }, []);
+
+  useEffect(() => {
+    if (!selectedGroupId) {
+      setExpenseRecords([]);
+      setExpenseGroupId(null);
+      return;
+    }
+    let cancelled = false;
+    repository
+      .listExpenses(selectedGroupId)
+      .then((savedExpenses) => {
+        if (!cancelled) {
+          setExpenseRecords(savedExpenses);
+          setExpenseGroupId(selectedGroupId);
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setSaveError(errorMessage(error, "Could not load expenses."));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [repository, selectedGroupId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -209,6 +240,21 @@ export function App({
                   <ValidationMessages messages={memberErrors} />
                 </form>
               </section>
+              <ExpensePanel
+                key={selectedGroup.id}
+                group={selectedGroup}
+                expenses={
+                  expenseGroupId === selectedGroup.id ? expenseRecords : []
+                }
+                repository={repository}
+                onPosted={async () => {
+                  const savedExpenses = await repository.listExpenses(
+                    selectedGroup.id,
+                  );
+                  setExpenseRecords(savedExpenses);
+                  setExpenseGroupId(selectedGroup.id);
+                }}
+              />
             </>
           ) : (
             <>
