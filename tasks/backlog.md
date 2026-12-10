@@ -1,6 +1,6 @@
 # CashSplitter 3 — Implementation backlog
 
-**Status:** 20 tasks total: 0 `DONE`, 0 `IN_PROGRESS`, 6 `DEMO_READY` (CS3-00, CS3-01, CS3-14, CS3-15, CS3-16, CS3-17), 13 `READY`, and 1 `BLOCKED` (CS3-18). CS3-18 is blocked pending a compatible upstream deploy-pages release; CS3-19 is queued before CS3-02. Implementation continues without waiting for demo feedback. Task status and detailed scope live in each linked task file.
+**Status:** 22 tasks total: 0 `DONE`, 0 `IN_PROGRESS`, 7 `DEMO_READY` (CS3-00, CS3-01, CS3-14, CS3-15, CS3-16, CS3-17, CS3-19), 14 `READY`, and 1 `BLOCKED` (CS3-18). CS3-18 is blocked pending a compatible upstream deploy-pages release; CS3-20 and CS3-21 are queued before CS3-02 and run sequentially because they share the shell UI and styles. Implementation continues without waiting for demo feedback. Task status and detailed scope live in each linked task file.
 
 ## Workflow
 
@@ -34,6 +34,8 @@
 - [CS3-18 — Remove punycode and glob deprecation warnings](CS3-18.md)
 - [CS3-16 — Default new groups to EUR](CS3-16.md)
 - [CS3-19 — Use the favicon artwork for the PWA icon](CS3-19.md)
+- [CS3-20 — Collapse the welcome hero while scrolling](CS3-20.md)
+- [CS3-21 — Return home from the CashSplitter title](CS3-21.md)
 - [CS3-02 — Record an equal-split expense and see balances](CS3-02.md)
 - [CS3-03 — Split equally among selected people](CS3-03.md)
 - [CS3-04 — Split by ratio](CS3-04.md)
