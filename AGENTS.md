@@ -15,6 +15,7 @@ The owner authorized implementation of the full backlog and directed that work c
 - No account system or server-side trust is assumed. Exported group files contain private names and financial data; hashes detect accidental mismatch, not malicious tampering or authorship.
 - Mobile-first, accessible operation and useful core behavior without a network connection are requirements, not later polish.
 - The PWA must be installable on current stable Chrome for Android and accept CashSplitter bundle files from its share sheet through a Web Share Target; always retain an in-app file-picker fallback on other platforms.
+- When WebMCP is available, expose a schema-defined tool for every meaningful app operation. Treat it as progressive enhancement so the manual UI works when the API is unavailable. Tools must call the same validated application/domain commands, preserve group scope, minimize private outputs, use read-only/consequential/untrusted-content hints appropriately, require explicit visible confirmation before writes, and remain same-origin by default.
 - Use TypeScript `>7.0.0` and Vite `>8.0.0`. Use Biome for formatting/linting; OXC may replace it when speed is a demonstrated need. Pin and enforce tool versions in CI.
 - Use the accepted subtle notebook-paper theme: very light warm yellow/off-white background, light purple/blue ruled lines, flat modern components, and readable non-cursive fonts. Do not use skeuomorphic decoration or faux handwriting.
 - Put styling in `src/ui/styles.css`; keep HTML/Preact components semantic with minimal class hooks. Avoid inline styles, embedded style blocks, and CSS-in-JS for normal presentation.
@@ -30,6 +31,7 @@ The owner authorized implementation of the full backlog and directed that work c
 7. Continue sequentially without waiting for demo approval. Keep each vertical slice in its own `tasks/CS3-xx.md` file and list it in `tasks/backlog.md`; update its status and commit/PR reference. Keep one slice `IN_PROGRESS`, use `DEMO_READY` until the user accepts the demo, and mark `DONE` only after acceptance.
 8. Keep each ADR/PDR in its own `docs/decisions/<ID>.md` file and update `docs/decision-records.md` as the index when records change.
 9. Do not modify the earlier CashSplitter repositories as part of this project unless explicitly asked.
+10. Every new meaningful user operation registers a WebMCP tool and tests its schema, validation, group scope, confirmation, and unsupported-browser fallback. Purely visual changes do not need a tool.
 
 ## Planned validation bar
 

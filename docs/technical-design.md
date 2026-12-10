@@ -170,3 +170,11 @@ Deploy only the generated static artifact, not repository source/test files. Tes
 The owner decisions are recorded in [`decision-records.md`](./decision-records.md): member subledger ledger model; Node + TypeScript + Preact + Vite; order-independent records with timestamps as metadata; no fixed import size/count limit with all-or-nothing merge; archive members; current stable Chrome on Android as the share-target acceptance platform; and a light notebook-paper theme implemented in a dedicated CSS file.
 
 Remaining risk: with no fixed import cap, very large files may exceed a phone browser's available memory or processing time. Import validation and preview must complete before writes; any parse/resource failure must leave local data unchanged and explain the failure.
+
+## 10. WebMCP tools (progressive enhancement)
+
+WebMCP is a proposed Web Machine Learning Community Group API ([draft](https://webmachinelearning.github.io/webmcp/)) and is currently an origin-trial feature in Chrome ([Chrome guidance](https://developer.chrome.com/docs/ai/webmcp)). It is not a baseline dependency: feature-detect `document.modelContext`, register tools only when available, and keep every manual UI flow fully functional without it.
+
+Register tools at the app composition boundary with JSON input/output schemas and concise names/descriptions. Tool handlers call the same validated application/domain commands and repositories as the UI; they must not access IndexedDB directly or duplicate business rules. Keep queries scoped to the requested group and return only the minimum private data needed. Mark queries with `readOnlyHint`, state-changing actions with `consequentialHint`, and imported/external content with `untrustedContentHint` where applicable. Require visible user confirmation before committing any consequential write or exporting private group data; cancellation must leave storage unchanged. Keep tools same-origin and do not set `exposedTo` unless a separately approved product need exists.
+
+Each meaningful feature task registers its matching WebMCP tool and tests schema validation, group scope, confirmation/cancel behavior, and fallback when the API is unavailable. Purely visual layout changes do not need a tool.

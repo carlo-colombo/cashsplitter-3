@@ -67,6 +67,7 @@ Validation rejects zero/negative totals, empty payers or beneficiaries, non-fini
 - Use semantic labels, keyboard-operable controls, visible focus, sufficient contrast, and clear validation/error text.
 - Keep expense amounts, payer(s), split participants, and resulting per-person shares visible before an expense is posted.
 - Handle unavailable Web Share API, offline status, empty groups, import errors, and service-worker updates with clear user feedback.
+- When WebMCP is available, expose a schema-defined agent tool for every meaningful app operation. This is a progressive enhancement; manual UI flows remain fully functional without WebMCP. Tools must use the same validated, group-scoped application operations; read-only queries must minimize private output, and writes/imports must require clear user confirmation.
 
 ## 8. Acceptance criteria for implementation
 
@@ -82,6 +83,7 @@ Validation rejects zero/negative totals, empty payers or beneficiaries, non-fini
 10. Run automated unit, integration, and browser tests in GitHub Actions; deploy to GitHub Pages only after the required checks pass.
 11. Cover every user flow end-to-end in readable browser scenarios, including group/member management, each split method, corrections/settlements, share/export, Android share-target receipt, import preview/confirm/cancel/conflict handling, and offline use.
 12. Exercise the primary flows at a phone-sized viewport; verify keyboard/accessibility behavior and that the paper lines do not reduce text/control readability.
+13. When WebMCP is supported, discover and invoke tools for meaningful user operations with validated schemas, group-scoped results, and explicit confirmation for consequential writes; verify ordinary UI flows still work when WebMCP is unavailable.
 
 ## 9. Explicitly out of scope initially
 

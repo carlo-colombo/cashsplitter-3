@@ -1,12 +1,13 @@
 # CashSplitter 3 — Implementation backlog
 
-**Status:** 22 tasks total: 0 `DONE`, 1 `IN_PROGRESS` (CS3-21), 8 `DEMO_READY` (CS3-00, CS3-01, CS3-14, CS3-15, CS3-16, CS3-17, CS3-19, CS3-20), 12 `READY`, and 1 `BLOCKED` (CS3-18). CS3-18 is blocked pending a compatible upstream deploy-pages release; CS3-21 is active before CS3-02. CS3-20 and CS3-21 run sequentially because they share the shell UI and styles. Implementation continues without waiting for demo feedback. Task status and detailed scope live in each linked task file.
+**Status:** 23 tasks total: 0 `DONE`, 0 `IN_PROGRESS`, 9 `DEMO_READY` (CS3-00, CS3-01, CS3-14, CS3-15, CS3-16, CS3-17, CS3-19, CS3-20, CS3-21), 13 `READY`, and 1 `BLOCKED` (CS3-18). CS3-18 is blocked pending a compatible upstream deploy-pages release; CS3-22 is next before CS3-02. CS3-20 and CS3-21 ran sequentially because they shared the shell UI and styles. Implementation continues without waiting for demo feedback. Task status and detailed scope live in each linked task file.
 
 ## Workflow
 
 - Deliver one slice at a time. Each task must deliver visible value through the UI, domain logic, and persistence or platform integration where needed—not a horizontal layer-only task.
 - Keep a task small enough to implement, test, and demo in one short iteration. Split it before implementation if it grows too large.
 - Every slice gets readable unit tests for its domain rules, integration tests for its composition/storage boundary, and a browser E2E scenario as appropriate. Do not monkey-patch dependencies; inject them at real boundaries.
+- Every meaningful app operation registers a schema-defined WebMCP tool under the NFR in `AGENTS.md`/`docs/technical-design.md`; pure presentation changes do not need a tool.
 - Run and demonstrate the scenario after checks pass. The owner directed implementation to continue without waiting for per-slice demo acceptance: use `DEMO_READY` for completed slices, then proceed sequentially; set `DONE` only after the owner accepts that demo.
 - Keep one task `IN_PROGRESS` at a time. Update status and commit/PR reference in that task's file. Git history is the progress log.
 - `DONE` requires passing tests and an accepted demo.
@@ -36,6 +37,7 @@
 - [CS3-19 — Use the favicon artwork for the PWA icon](CS3-19.md)
 - [CS3-20 — Collapse the welcome hero while scrolling](CS3-20.md)
 - [CS3-21 — Return home from the CashSplitter title](CS3-21.md)
+- [CS3-22 — Register WebMCP tools for existing features](CS3-22.md)
 - [CS3-02 — Record an equal-split expense and see balances](CS3-02.md)
 - [CS3-03 — Split equally among selected people](CS3-03.md)
 - [CS3-04 — Split by ratio](CS3-04.md)
