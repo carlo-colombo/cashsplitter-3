@@ -1,6 +1,6 @@
 # CashSplitter 3 — Implementation backlog
 
-**Status:** 23 tasks total: 0 `DONE`, 1 `IN_PROGRESS` (CS3-22), 9 `DEMO_READY` (CS3-00, CS3-01, CS3-14, CS3-15, CS3-16, CS3-17, CS3-19, CS3-20, CS3-21), 12 `READY` (CS3-02–CS3-13), and 1 `BLOCKED` (CS3-18). CS3-18 is blocked pending a compatible upstream deploy-pages release. CS3-22 is being implemented locally and will not be pushed until the parent verifies the `d8a41fe` pipeline is green. CS3-20 and CS3-21 ran sequentially because they shared the shell UI and styles. Implementation continues without waiting for demo feedback. Task status and detailed scope live in each linked task file.
+**Status:** 23 tasks total: 0 `DONE`, 0 `IN_PROGRESS`, 10 `DEMO_READY` (CS3-00, CS3-01, CS3-14, CS3-15, CS3-16, CS3-17, CS3-19, CS3-20, CS3-21, CS3-22), 12 `READY` (CS3-02–CS3-13), and 1 `BLOCKED` (CS3-18). CS3-18 is blocked pending a compatible upstream deploy-pages release; CS3-02 is next. CS3-20 and CS3-21 ran sequentially because they shared the shell UI and styles. Implementation continues without waiting for demo feedback. Task status and detailed scope live in each linked task file.
 
 ## Workflow
 
