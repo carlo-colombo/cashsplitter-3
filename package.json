@@ -2,6 +2,7 @@
   "name": "cashsplitter-3",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "pnpm@12.28.0",
   "type": "module",
   "engines": {
     "node": "26.15.0"

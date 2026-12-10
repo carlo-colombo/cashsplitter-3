@@ -2,7 +2,7 @@
 
 A planned mobile-first, offline-first PWA for recording and sharing a trusted group's expenses. Each group has an immutable double-entry ledger; exported group bundles can be previewed and merged on another device.
 
-**Current status: 19 tasks total — 0 `DONE`, 0 `IN_PROGRESS`, 4 `DEMO_READY` (CS3-00, CS3-01, CS3-14, CS3-15), 15 `READY`, and 0 `BLOCKED`.** CS3-17 (pnpm migration) and CS3-18 (deprecation warnings) are scheduled after CS3-15 and before CS3-16/CS3-02. Implementation continues without waiting for demo feedback; keep completed tasks `DEMO_READY` until their demos are accepted.
+**Current status: 19 tasks total — 0 `DONE`, 0 `IN_PROGRESS`, 5 `DEMO_READY` (CS3-00, CS3-01, CS3-14, CS3-15, CS3-17), 14 `READY`, and 0 `BLOCKED`.** CS3-18 (deprecation warnings) follows CS3-17 before CS3-16/CS3-02. Implementation continues without waiting for demo feedback; keep completed tasks `DEMO_READY` until their demos are accepted.
 
 **Live demo:** [Open CashSplitter](https://carlo-colombo.github.io/cashsplitter-3/)
 
@@ -27,6 +27,6 @@ A planned mobile-first, offline-first PWA for recording and sharing a trusted gr
 
 ## Local development
 
-Use Node.js `26.15.0` from `.nvmrc` (for example, run `nvm install`), then run `npm ci` and `npm run dev`.
+Use Node.js `26.15.0` from `.nvmrc` (for example, run `nvm install`). Node.js 26 does not include Corepack, so install the pinned pnpm once with `npm install --global pnpm@12.28.0`. Then run `pnpm install --frozen-lockfile` and `pnpm dev`.
 
 Implement one backlog slice at a time. Continue to the next slice after checks pass; keep each slice `DEMO_READY` until the owner accepts its demo.

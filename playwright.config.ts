@@ -18,7 +18,7 @@ export default defineConfig({
   ],
   webServer: {
     command:
-      "npm run build:pages && npm run preview -- --host 127.0.0.1 --base=/cashsplitter-3/",
+      "pnpm run build:pages && pnpm run preview --host 127.0.0.1 --base=/cashsplitter-3/",
     url: "http://127.0.0.1:4173/cashsplitter-3/",
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
