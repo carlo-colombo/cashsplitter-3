@@ -2,10 +2,12 @@ import {
   type CustomExpenseInput,
   createCustomSplitExpenseRecord,
   createEqualExpenseRecord,
+  createExpenseCorrection,
   createMultiPayerExpenseRecord,
   createRatioExpenseRecord,
   createSelectedEqualExpenseRecord,
   type EqualExpenseInput,
+  type ExpenseCorrectionInput,
   type ExpensePostedRecord,
   type MultiPayerExpenseInput,
   type RatioExpenseInput,
@@ -141,4 +143,40 @@ export async function postMultiPayerExpenseCommand(
 
   await repository.postExpense(validation.value);
   return { success: true, value: validation.value.id };
+}
+
+export async function postExpenseCorrectionCommand(
+  repository: GroupRepository,
+  groupId: string,
+  input: ExpenseCorrectionInput,
+  factories: RecordFactories,
+  confirm?: (
+    original: ExpensePostedRecord,
+    replacement: ExpensePostedRecord | undefined,
+    group: GroupSummary,
+  ) => boolean,
+): Promise<CommandResult<{ correctionId: string; replacementId?: string }>> {
+  const group = (await repository.listGroups()).find(
+    (candidate) => candidate.id === groupId,
+  );
+  if (!group) {
+    return { success: false, errors: ["Choose a saved group."] };
+  }
+
+  const records = await repository.listLedgerRecords(groupId);
+  const validation = createExpenseCorrection(input, group, records, factories);
+  if (!validation.success) return validation;
+  const { original, correction, replacement } = validation.value;
+  if (confirm && !confirm(original, replacement, group)) {
+    return { success: true, cancelled: true };
+  }
+
+  await repository.postExpenseCorrection(correction, replacement);
+  return {
+    success: true,
+    value: {
+      correctionId: correction.id,
+      ...(replacement ? { replacementId: replacement.id } : {}),
+    },
+  };
 }

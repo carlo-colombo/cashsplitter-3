@@ -5,10 +5,12 @@ import { confirmGroupImportCommand } from "../src/application/group-import";
 import {
   createCustomSplitExpenseRecord,
   createEqualExpenseRecord,
+  createExpenseCorrection,
   createMultiPayerExpenseRecord,
   createRatioExpenseRecord,
   createSelectedEqualExpenseRecord,
   createSettlementRecord,
+  isLedgerRecord,
   type LedgerRecord,
 } from "../src/domain/expenses";
 import type { GroupRecord, GroupSummary } from "../src/domain/groups";
@@ -368,6 +370,101 @@ test("exports an IndexedDB group's exact records and expenses for a round trip",
     ],
   });
   expect(await repository.listGroupRecords("another-group")).toEqual([]);
+});
+
+test("round-trips a correction and rejects non-inverse, duplicate, and orphaned reversals", () => {
+  const { group, records } = fixture();
+  const ledgerRecords = records.filter(isLedgerRecord);
+  const expense = ledgerRecords.find(
+    (record) => record.type === "expense-posted",
+  );
+  if (!expense) throw new Error("The fixture has no expense.");
+  const correction = createExpenseCorrection(
+    {
+      expenseId: expense.id,
+      replacement: {
+        description: "Dinner corrected",
+        amount: "12.00",
+        date: "2026-03-21",
+        payerId: "member-1",
+        beneficiaryIds: ["member-1", "member-2"],
+      },
+    },
+    group,
+    ledgerRecords,
+    {
+      createId: (() => {
+        let correctionId = 0;
+        return () => `correction-${correctionId++}`;
+      })(),
+      now: () => "2026-03-23T00:00:00.000Z",
+    },
+  );
+  expect(correction.success).toBe(true);
+  if (!correction.success || !correction.value.replacement) return;
+
+  const correctedRecords = [
+    ...records,
+    correction.value.correction,
+    correction.value.replacement,
+  ];
+  const bundle = createGroupBundle(
+    group,
+    correctedRecords,
+    "2026-03-24T00:00:00.000Z",
+  );
+  expect(bundle.success).toBe(true);
+  if (!bundle.success) return;
+  expect(decodeGroupBundle(serializeGroupBundle(bundle.value))).toEqual(bundle);
+
+  const tampered = {
+    ...correction.value.correction,
+    postings: correction.value.correction.postings.map((posting, index) =>
+      index === 0 ? { ...posting, amount: posting.amount + 1 } : posting,
+    ),
+  };
+  expect(
+    decodeGroupBundle(
+      JSON.stringify({
+        ...bundle.value,
+        records: [...records, tampered, correction.value.replacement],
+      }),
+    ),
+  ).toMatchObject({
+    success: false,
+    errors: ["Correction postings must exactly reverse the original expense."],
+  });
+
+  expect(
+    decodeGroupBundle(
+      JSON.stringify({
+        ...bundle.value,
+        records: [
+          ...correctedRecords,
+          { ...correction.value.correction, id: "correction-2" },
+        ],
+      }),
+    ),
+  ).toMatchObject({
+    success: false,
+    errors: ["An expense can be corrected only once."],
+  });
+
+  expect(
+    decodeGroupBundle(
+      JSON.stringify({
+        ...bundle.value,
+        records: [
+          ...records.filter((record) => record.id !== expense.id),
+          correction.value.correction,
+          correction.value.replacement,
+        ],
+      }),
+    ),
+  ).toMatchObject({
+    success: false,
+    errors: ["A correction must reference a posted expense in this group."],
+  });
 });
 
 function fixture(): {

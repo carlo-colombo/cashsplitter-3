@@ -1,6 +1,9 @@
 import {
+  type ExpenseCorrectionRecord,
   type ExpensePostedRecord,
+  expenseCorrectionErrors,
   expensePayerContributions,
+  isLedgerRecord,
   type LedgerRecord,
   type SettlementPostedRecord,
   splitByRatio,
@@ -162,6 +165,13 @@ export function validateGroupBundle(value: unknown): Validation<GroupBundle> {
       );
     }
   }
+  const correctionErrors = expenseCorrectionErrors(
+    validRecords.filter(isLedgerRecord),
+    value.groupId,
+  );
+  if (correctionErrors.length > 0) {
+    return invalid(correctionErrors.join(" "));
+  }
 
   return { success: true, value: value as unknown as GroupBundle };
 }
@@ -172,7 +182,8 @@ function isGroupBundleRecord(value: unknown): value is GroupBundleRecord {
     isMemberAddedRecord(value) ||
     isMemberStatusChangedRecord(value) ||
     isExpensePostedRecord(value) ||
-    isSettlementPostedRecord(value)
+    isSettlementPostedRecord(value) ||
+    isExpenseCorrectionRecord(value)
   );
 }
 
@@ -270,6 +281,26 @@ function isSettlementPostedRecord(
     Number.isSafeInteger(value.amount) &&
     isValidCurrency(value.currency) &&
     isMinorUnitDigits(value.minorUnitDigits) &&
+    Array.isArray(value.postings) &&
+    value.postings.every(
+      (posting) =>
+        isObject(posting) &&
+        isNonEmptyString(posting.memberId) &&
+        (posting.side === "debit" || posting.side === "credit") &&
+        Number.isSafeInteger(posting.amount) &&
+        (posting.amount as number) > 0,
+    )
+  );
+}
+
+function isExpenseCorrectionRecord(
+  value: unknown,
+): value is ExpenseCorrectionRecord {
+  return (
+    hasRecordMetadata(value, "expense-corrected") &&
+    isNonEmptyString(value.reversesExpenseId) &&
+    (value.replacementExpenseId === undefined ||
+      isNonEmptyString(value.replacementExpenseId)) &&
     Array.isArray(value.postings) &&
     value.postings.every(
       (posting) =>

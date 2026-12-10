@@ -1,6 +1,9 @@
 import {
+  type ExpenseCorrectionRecord,
   type ExpensePostedRecord,
+  expenseCorrectionErrors,
   expensePayerContributions,
+  isLedgerRecord,
   type LedgerRecord,
   projectExpenseBalances,
   type SettlementPostedRecord,
@@ -45,6 +48,10 @@ export type GroupRepository = {
     records: readonly StoredRecord[],
   ) => Promise<void>;
   postExpense: (record: ExpensePostedRecord) => Promise<void>;
+  postExpenseCorrection: (
+    correction: ExpenseCorrectionRecord,
+    replacement?: ExpensePostedRecord,
+  ) => Promise<void>;
   postSettlement: (record: SettlementPostedRecord) => Promise<void>;
   createGroup: (
     details: GroupDetails,
@@ -228,6 +235,58 @@ function hasBalancedExpense(record: ExpensePostedRecord): boolean {
   );
 }
 
+function expenseAppendError(
+  record: ExpensePostedRecord,
+  records: readonly StoredRecord[],
+): string | undefined {
+  const group = records.find(
+    (candidate): candidate is GroupCreatedRecord =>
+      candidate.type === "group-created" &&
+      candidate.groupId === record.groupId,
+  );
+  const groupHistory = records.filter(
+    (candidate): candidate is GroupRecord =>
+      candidate.groupId === record.groupId &&
+      (candidate.type === "group-created" ||
+        candidate.type === "member-added" ||
+        candidate.type === "member-status-changed"),
+  );
+  const statusHistory = validateMemberStatusHistory(
+    groupHistory,
+    record.groupId,
+  );
+  const projectedGroup = projectGroups(groupHistory).find(
+    ({ id }) => id === record.groupId,
+  );
+  const members = new Set(
+    projectedGroup?.members
+      .filter(({ archived }) => !archived)
+      .map(({ id }) => id),
+  );
+
+  if (!statusHistory.success) return statusHistory.errors.join(" ");
+  if (
+    !group ||
+    !projectedGroup ||
+    group.currency !== record.currency ||
+    group.minorUnitDigits !== record.minorUnitDigits
+  ) {
+    return "Choose a saved group with matching currency precision.";
+  }
+  if (!hasBalancedExpense(record)) {
+    return "Expense allocations and postings must balance.";
+  }
+  const references = [
+    ...expensePayerContributions(record).map(({ memberId }) => memberId),
+    ...record.allocations.map(({ memberId }) => memberId),
+    ...record.postings.map(({ memberId }) => memberId),
+  ];
+  if (references.some((memberId) => !members.has(memberId))) {
+    return "Expense people must belong to this group.";
+  }
+  return undefined;
+}
+
 export function createGroupRepository(
   databaseFactory: IDBFactory,
 ): GroupRepository {
@@ -275,9 +334,7 @@ export function createGroupRepository(
     return readRecords().then((records) =>
       records.filter(
         (record): record is LedgerRecord =>
-          (record.type === "expense-posted" ||
-            record.type === "settlement-posted") &&
-          record.groupId === groupId,
+          isLedgerRecord(record) && record.groupId === groupId,
       ),
     );
   }
@@ -344,6 +401,14 @@ export function createGroupRepository(
           );
           if (!statusHistory.success) {
             throw new Error(statusHistory.errors.join(" "));
+          }
+          const ledgerHistory = [...savedRecords, ...plan.additions].filter(
+            (record): record is LedgerRecord =>
+              isLedgerRecord(record) && record.groupId === groupId,
+          );
+          const ledgerErrors = expenseCorrectionErrors(ledgerHistory, groupId);
+          if (ledgerErrors.length > 0) {
+            throw new Error(ledgerErrors.join(" "));
           }
           for (const record of plan.additions) store.add(record);
         } catch (error) {
@@ -438,62 +503,9 @@ export function createGroupRepository(
 
       existingRecords.onsuccess = () => {
         const records = existingRecords.result as StoredRecord[];
-        const group = records.find(
-          (candidate): candidate is GroupCreatedRecord =>
-            candidate.type === "group-created" &&
-            candidate.groupId === record.groupId,
-        );
-        const groupHistory = records.filter(
-          (candidate): candidate is GroupRecord =>
-            candidate.groupId === record.groupId &&
-            (candidate.type === "group-created" ||
-              candidate.type === "member-added" ||
-              candidate.type === "member-status-changed"),
-        );
-        const statusHistory = validateMemberStatusHistory(
-          groupHistory,
-          record.groupId,
-        );
-        const projectedGroup = projectGroups(groupHistory).find(
-          ({ id }) => id === record.groupId,
-        );
-        const members = new Set(
-          projectedGroup?.members
-            .filter(({ archived }) => !archived)
-            .map(({ id }) => id),
-        );
-
-        if (!statusHistory.success) {
-          abortReason = new Error(statusHistory.errors.join(" "));
-          transaction.abort();
-          return;
-        }
-        if (
-          !group ||
-          !projectedGroup ||
-          group.currency !== record.currency ||
-          group.minorUnitDigits !== record.minorUnitDigits
-        ) {
-          abortReason = new Error(
-            "Choose a saved group with matching currency precision.",
-          );
-          transaction.abort();
-          return;
-        }
-        if (!hasBalancedExpense(record)) {
-          abortReason = new Error(
-            "Expense allocations and postings must balance.",
-          );
-          transaction.abort();
-          return;
-        }
-        const references = [
-          ...expensePayerContributions(record).map(({ memberId }) => memberId),
-          ...record.allocations.map(({ memberId }) => memberId),
-          ...record.postings.map(({ memberId }) => memberId),
-        ];
-        if (references.some((memberId) => !members.has(memberId))) {
-          abortReason = new Error("Expense people must belong to this group.");
+        const error = expenseAppendError(record, records);
+        if (error) {
+          abortReason = new Error(error);
           transaction.abort();
           return;
         }
@@ -503,6 +515,136 @@ export function createGroupRepository(
         abortReason =
           existingRecords.error ??
           new Error("Could not validate this expense.");
+        transaction.abort();
+      };
+    });
+  }
+
+  async function postExpenseCorrection(
+    correction: ExpenseCorrectionRecord,
+    replacement?: ExpensePostedRecord,
+  ): Promise<void> {
+    const database = await openDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(recordStoreName, "readwrite");
+      const store = transaction.objectStore(recordStoreName);
+      const existingRecords = store.getAll();
+      let abortReason: Error | undefined;
+
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () =>
+        reject(
+          abortReason ??
+            transaction.error ??
+            new Error("Could not save this correction."),
+        );
+      transaction.onerror = () =>
+        reject(
+          abortReason ??
+            transaction.error ??
+            new Error("Could not save this correction."),
+        );
+
+      existingRecords.onsuccess = () => {
+        const records = existingRecords.result as StoredRecord[];
+        const abort = (message: string) => {
+          abortReason = new Error(message);
+          transaction.abort();
+        };
+
+        if (
+          !records.some(
+            (record) =>
+              record.type === "group-created" &&
+              record.groupId === correction.groupId,
+          )
+        ) {
+          abort("Choose a saved group.");
+          return;
+        }
+        if (
+          records.some((record) => record.id === correction.id) ||
+          (replacement &&
+            records.some((record) => record.id === replacement.id))
+        ) {
+          abort("This correction is already saved.");
+          return;
+        }
+        const original = records.find(
+          (record) => record.id === correction.reversesExpenseId,
+        );
+        if (
+          original?.type !== "expense-posted" ||
+          original.groupId !== correction.groupId
+        ) {
+          abort("Choose a posted expense from this group.");
+          return;
+        }
+        if (
+          records.some(
+            (record) =>
+              record.type === "expense-corrected" &&
+              record.reversesExpenseId === correction.reversesExpenseId,
+          )
+        ) {
+          abort("This expense is already corrected.");
+          return;
+        }
+        if (replacement) {
+          if (correction.replacementExpenseId !== replacement.id) {
+            abort("The replacement expense does not match the correction.");
+            return;
+          }
+          const replacementError = expenseAppendError(replacement, records);
+          if (replacementError) {
+            abort(replacementError);
+            return;
+          }
+        } else if (correction.replacementExpenseId !== undefined) {
+          abort("The replacement expense is missing.");
+          return;
+        }
+
+        const history = [
+          ...records,
+          correction,
+          ...(replacement ? [replacement] : []),
+        ].filter(
+          (record): record is LedgerRecord =>
+            isLedgerRecord(record) && record.groupId === correction.groupId,
+        );
+        const errors = expenseCorrectionErrors(history, correction.groupId);
+        if (errors.length > 0) {
+          abort(errors.join(" "));
+          return;
+        }
+        const groupHistory = records.filter(
+          (record): record is GroupRecord =>
+            record.groupId === correction.groupId &&
+            (record.type === "group-created" ||
+              record.type === "member-added" ||
+              record.type === "member-status-changed"),
+        );
+        const projectedGroup = projectGroups(groupHistory).find(
+          ({ id }) => id === correction.groupId,
+        );
+        const balances = projectExpenseBalances(
+          history,
+          correction.groupId,
+          projectedGroup?.members ?? [],
+        );
+        if (!balances.success) {
+          abort(balances.errors.join(" "));
+          return;
+        }
+
+        store.add(correction);
+        if (replacement) store.add(replacement);
+      };
+      existingRecords.onerror = () => {
+        abortReason =
+          existingRecords.error ??
+          new Error("Could not validate this correction.");
         transaction.abort();
       };
     });
@@ -577,9 +719,7 @@ export function createGroupRepository(
 
         const history = records.filter(
           (candidate): candidate is LedgerRecord =>
-            (candidate.type === "expense-posted" ||
-              candidate.type === "settlement-posted") &&
-            candidate.groupId === record.groupId,
+            isLedgerRecord(candidate) && candidate.groupId === record.groupId,
         );
         const balances = projectExpenseBalances(
           history,
@@ -820,6 +960,7 @@ export function createGroupRepository(
     importGroupRecords,
     mergeGroupRecords,
     postExpense,
+    postExpenseCorrection,
     postSettlement,
     createGroup,
     addMembers,

@@ -6,6 +6,7 @@ import {
 } from "../src/application/webmcp";
 import {
   createEqualExpenseRecord,
+  type ExpenseCorrectionRecord,
   type ExpensePostedRecord,
   type SettlementPostedRecord,
 } from "../src/domain/expenses";
@@ -61,7 +62,7 @@ test("registers scoped schemas and safety hints through the injected registrar",
   expect(settled).toBe(false);
   finishRegistration();
   expect(await registration).toBe(true);
-  expect(await readiness[0]).toHaveLength(20);
+  expect(await readiness[0]).toHaveLength(21);
   expect(registrations.map(({ tool }) => tool.name)).toEqual([
     "list_groups",
     "create_group",
@@ -72,6 +73,7 @@ test("registers scoped schemas and safety hints through the injected registrar",
     "post_ratio_split",
     "post_custom_split",
     "post_multi_payer_expense",
+    "correct_expense",
     "record_settlement",
     "preview_group_import",
     "confirm_group_import",
@@ -121,6 +123,9 @@ test("registers scoped schemas and safety hints through the injected registrar",
     consequentialHint: true,
   });
   expect(tools.get("post_multi_payer_expense")?.annotations).toEqual({
+    consequentialHint: true,
+  });
+  expect(tools.get("correct_expense")?.annotations).toEqual({
     consequentialHint: true,
   });
   expect(tools.get("record_settlement")?.annotations).toEqual({
@@ -358,6 +363,31 @@ test("registers scoped schemas and safety hints through the injected registrar",
       amount: { type: "string", pattern: "^[0-9]+([.][0-9]+)?$" },
     },
     required: ["groupId", "debtorId", "creditorId", "amount"],
+    additionalProperties: false,
+  });
+  expect(tools.get("correct_expense")?.inputSchema).toMatchObject({
+    properties: {
+      expenseId: { type: "string", minLength: 1 },
+      replacement: {
+        type: "object",
+        required: [
+          "description",
+          "amount",
+          "date",
+          "payerId",
+          "beneficiaryIds",
+        ],
+        additionalProperties: false,
+      },
+    },
+    required: ["groupId", "expenseId"],
+    additionalProperties: false,
+  });
+  expect(tools.get("correct_expense")?.outputSchema).toMatchObject({
+    properties: {
+      status: { type: "string", enum: ["corrected", "cancelled"] },
+    },
+    required: ["status"],
     additionalProperties: false,
   });
   expect(tools.get("export_group_bundle")?.inputSchema).toMatchObject({
@@ -832,6 +862,68 @@ test("validates and confirms multi-payer contributions through the shared postin
     },
   ]);
   expect(setup.writes).toEqual(["expense:group-1"]);
+});
+
+test("reverses a posted expense once through the confirmed correction tool", async () => {
+  const setup = makeDependencies();
+  const group = setup.groups[0];
+  group.members.push({ id: "member-2", name: "Sam" });
+  const expense = createEqualExpenseRecord(
+    {
+      description: "Dinner",
+      amount: "10.00",
+      date: "2026-03-22",
+      payerId: "member-1",
+    },
+    group,
+    { createId: () => "seed-expense", now: () => "2026-03-22T00:00:00.000Z" },
+  );
+  expect(expense.success).toBe(true);
+  if (!expense.success) return;
+  setup.expenses.push(expense.value);
+  setup.confirmAnswers.push(false, true);
+  const registrar = collectTools();
+  await registerWebMcpTools(registrar.registrar, setup.dependencies);
+  const invoke = async (input: Record<string, unknown>) =>
+    registrar.tools.get("correct_expense")?.execute(input, {
+      signal: new AbortController().signal,
+    });
+  const input = {
+    groupId: group.id,
+    expenseId: expense.value.id,
+    replacement: {
+      description: "Dinner corrected",
+      amount: "12.00",
+      date: "2026-03-22",
+      payerId: "member-1",
+      beneficiaryIds: ["member-1", "member-2"],
+    },
+  };
+
+  await expect(
+    invoke({ groupId: group.id, expenseId: "outside-expense" }),
+  ).rejects.toThrow("Choose a posted expense from this group.");
+  await expect(invoke(input)).resolves.toEqual({ status: "cancelled" });
+  expect(setup.corrections).toEqual([]);
+  await expect(invoke(input)).resolves.toMatchObject({
+    status: "corrected",
+    correctionId: expect.any(String),
+    replacementId: expect.any(String),
+  });
+  expect(setup.corrections).toHaveLength(1);
+  expect(setup.corrections[0].postings).toEqual(
+    expense.value.postings.map((posting) => ({
+      ...posting,
+      side: posting.side === "debit" ? "credit" : "debit",
+    })),
+  );
+  expect(setup.expenses).toHaveLength(2);
+  expect(setup.writes).toEqual(["correction:group-1"]);
+  expect(setup.confirmations).toEqual([
+    expect.stringContaining("Correct “Dinner” in “Weekend”: reverse €10.00"),
+    expect.stringContaining("post a replacement for €12.00"),
+  ]);
+  await expect(invoke(input)).rejects.toThrow("already corrected");
 });
 
 test("requires visible confirmation before posting a settlement tool write", async () => {
@@ -1404,6 +1496,7 @@ test("smoke-tests tool registration when the browser supports WebMCP", async ({
         "post_ratio_split",
         "post_custom_split",
         "post_multi_payer_expense",
+        "correct_expense",
         "record_settlement",
         "preview_group_import",
         "confirm_group_import",
@@ -1520,6 +1613,7 @@ function makeDependencies() {
   const writes: string[] = [];
   const expenses: ExpensePostedRecord[] = [];
   const settlements: SettlementPostedRecord[] = [];
+  const corrections: ExpenseCorrectionRecord[] = [];
   const groupRecords: GroupRecord[] = [
     {
       id: "group-created-1",
@@ -1563,7 +1657,12 @@ function makeDependencies() {
   const repository: GroupRepository = {
     listGroups: async () => structuredClone(groups),
     listAllRecords: async () =>
-      structuredClone([...groupRecords, ...expenses, ...settlements]),
+      structuredClone([
+        ...groupRecords,
+        ...expenses,
+        ...settlements,
+        ...corrections,
+      ]),
     listGroupRecords: async (groupId) =>
       structuredClone(
         groupRecords.filter((record) => record.groupId === groupId),
@@ -1574,7 +1673,7 @@ function makeDependencies() {
       ),
     listLedgerRecords: async (groupId) =>
       structuredClone(
-        [...expenses, ...settlements].filter(
+        [...expenses, ...settlements, ...corrections].filter(
           (record) => record.groupId === groupId,
         ),
       ),
@@ -1665,6 +1764,18 @@ function makeDependencies() {
       expenses.push(structuredClone(record));
       writes.push(`expense:${record.groupId}`);
     },
+    postExpenseCorrection: async (correction, replacement) => {
+      if (
+        corrections.some(
+          (saved) => saved.reversesExpenseId === correction.reversesExpenseId,
+        )
+      ) {
+        throw new Error("This expense is already corrected.");
+      }
+      if (replacement) expenses.push(structuredClone(replacement));
+      corrections.push(structuredClone(correction));
+      writes.push(`correction:${correction.groupId}`);
+    },
     postSettlement: async (record) => {
       settlements.push(structuredClone(record));
       writes.push(`settlement:${record.groupId}`);
@@ -1708,6 +1819,7 @@ function makeDependencies() {
     writes,
     expenses,
     settlements,
+    corrections,
     confirmations,
     confirmAnswers,
     shareInbox,

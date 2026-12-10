@@ -244,6 +244,11 @@ function summarizeRecord(
   if (record.type === "settlement-posted") {
     return `${names.get(record.debtorId)} paid ${names.get(record.creditorId)} · ${formatMinorUnits(record.amount, minorUnitDigits, record.currency)}`;
   }
+  if (record.type === "expense-corrected") {
+    return record.replacementExpenseId
+      ? "Expense correction · reversal and replacement"
+      : "Expense correction · reversal";
+  }
   return summarizeExpense(record, minorUnitDigits);
 }
 

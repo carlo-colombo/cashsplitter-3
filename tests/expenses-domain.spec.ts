@@ -2,10 +2,12 @@ import { expect, test } from "@playwright/test";
 import {
   createCustomSplitExpenseRecord,
   createEqualExpenseRecord,
+  createExpenseCorrection,
   createMultiPayerExpenseRecord,
   createRatioExpenseRecord,
   createSelectedEqualExpenseRecord,
   createSettlementRecord,
+  expenseCorrectionErrors,
   formatMinorUnits,
   parseMinorUnits,
   projectExpenseBalances,
@@ -898,4 +900,188 @@ test("rejects invalid payer contributions without creating a record", () => {
       factories,
     ).success,
   ).toBe(false);
+});
+
+test("appends one exact expense reversal with an optional replacement", () => {
+  const expense = createEqualExpenseRecord(
+    {
+      description: "Dinner",
+      amount: "10.00",
+      date: "2026-03-22",
+      payerId: "member-a",
+    },
+    group,
+    { createId: () => "expense-1", now: () => "2026-03-22T00:00:00.000Z" },
+  );
+  expect(expense.success).toBe(true);
+  if (!expense.success) return;
+
+  const correction = createExpenseCorrection(
+    { expenseId: expense.value.id },
+    group,
+    [expense.value],
+    { createId: () => "correction-1", now: () => "2026-03-23T00:00:00.000Z" },
+  );
+  expect(correction.success).toBe(true);
+  if (!correction.success) return;
+  expect(correction.value.correction).toMatchObject({
+    type: "expense-corrected",
+    groupId: group.id,
+    reversesExpenseId: expense.value.id,
+  });
+  expect(correction.value.correction.replacementExpenseId).toBeUndefined();
+  expect(correction.value.correction.postings).toEqual(
+    expense.value.postings.map((posting) => ({
+      ...posting,
+      side: posting.side === "debit" ? "credit" : "debit",
+    })),
+  );
+  expect(
+    expenseCorrectionErrors(
+      [expense.value, correction.value.correction],
+      group.id,
+    ),
+  ).toEqual([]);
+
+  const duplicate = createExpenseCorrection(
+    { expenseId: expense.value.id },
+    group,
+    [expense.value, correction.value.correction],
+    { createId: () => "correction-2", now: () => "2026-03-24T00:00:00.000Z" },
+  );
+  expect(duplicate).toMatchObject({
+    success: false,
+    errors: ["This expense is already corrected."],
+  });
+  expect(
+    expenseCorrectionErrors(
+      [
+        expense.value,
+        correction.value.correction,
+        { ...correction.value.correction, id: "correction-2" },
+      ],
+      group.id,
+    ),
+  ).toContain("An expense can be corrected only once.");
+});
+
+test("rejects unknown, out-of-group, non-inverse, and missing-replacement corrections", () => {
+  const expense = createEqualExpenseRecord(
+    {
+      description: "Taxi",
+      amount: "9.00",
+      date: "2026-03-22",
+      payerId: "member-a",
+    },
+    group,
+    { createId: () => "expense-1", now: () => "2026-03-22T00:00:00.000Z" },
+  );
+  expect(expense.success).toBe(true);
+  if (!expense.success) return;
+
+  expect(
+    createExpenseCorrection(
+      { expenseId: "outside-expense" },
+      group,
+      [expense.value],
+      { createId: () => "correction-x", now: () => "2026-03-23T00:00:00.000Z" },
+    ),
+  ).toMatchObject({
+    success: false,
+    errors: ["Choose a posted expense from this group."],
+  });
+
+  const correction = createExpenseCorrection(
+    { expenseId: expense.value.id },
+    group,
+    [expense.value],
+    { createId: () => "correction-1", now: () => "2026-03-23T00:00:00.000Z" },
+  );
+  expect(correction.success).toBe(true);
+  if (!correction.success) return;
+
+  const tampered = {
+    ...correction.value.correction,
+    postings: correction.value.correction.postings.map((posting, index) =>
+      index === 0 ? { ...posting, amount: posting.amount + 1 } : posting,
+    ),
+  };
+  expect(expenseCorrectionErrors([expense.value, tampered], group.id)).toEqual([
+    "Correction postings must exactly reverse the original expense.",
+  ]);
+
+  const missingReplacement = {
+    ...correction.value.correction,
+    replacementExpenseId: "missing-replacement",
+  };
+  expect(
+    expenseCorrectionErrors([expense.value, missingReplacement], group.id),
+  ).toEqual([
+    "A correction replacement must be a posted expense in this group.",
+  ]);
+
+  const foreignOriginal = {
+    ...expense.value,
+    groupId: "another-group",
+  };
+  expect(
+    expenseCorrectionErrors(
+      [foreignOriginal, correction.value.correction],
+      group.id,
+    ),
+  ).toContain("A correction must reference a posted expense in this group.");
+});
+
+test("projects balances through a reversal and replacement exactly like the replacement alone", () => {
+  const expense = createEqualExpenseRecord(
+    {
+      description: "Groceries",
+      amount: "10.00",
+      date: "2026-03-22",
+      payerId: "member-b",
+    },
+    group,
+    { createId: () => "expense-1", now: () => "2026-03-22T00:00:00.000Z" },
+  );
+  expect(expense.success).toBe(true);
+  if (!expense.success) return;
+
+  const correction = createExpenseCorrection(
+    {
+      expenseId: expense.value.id,
+      replacement: {
+        description: "Groceries corrected",
+        amount: "12.00",
+        date: "2026-03-22",
+        payerId: "member-b",
+        beneficiaryIds: ["member-a", "member-b"],
+      },
+    },
+    group,
+    [expense.value],
+    { createId: () => "correction-1", now: () => "2026-03-23T00:00:00.000Z" },
+  );
+  expect(correction.success).toBe(true);
+  if (!correction.success || !correction.value.replacement) return;
+  expect(correction.value.correction.replacementExpenseId).toBe(
+    correction.value.replacement.id,
+  );
+
+  const corrected = projectExpenseBalances(
+    [expense.value, correction.value.correction, correction.value.replacement],
+    group.id,
+    group.members,
+  );
+  const replacementOnly = projectExpenseBalances(
+    [correction.value.replacement],
+    group.id,
+    group.members,
+  );
+  expect(corrected).toEqual(replacementOnly);
+  expect(corrected.success).toBe(true);
+  if (corrected.success) {
+    expect(corrected.value.reduce((sum, { balance }) => sum + balance, 0)).toBe(
+      0,
+    );
+  }
 });

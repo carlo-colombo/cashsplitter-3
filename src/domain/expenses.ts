@@ -54,7 +54,21 @@ export type SettlementPostedRecord = {
   postings: ExpensePosting[];
 };
 
-export type LedgerRecord = ExpensePostedRecord | SettlementPostedRecord;
+export type ExpenseCorrectionRecord = {
+  id: string;
+  groupId: string;
+  type: "expense-corrected";
+  schemaVersion: 1;
+  recordedAt: string;
+  reversesExpenseId: string;
+  replacementExpenseId?: string;
+  postings: ExpensePosting[];
+};
+
+export type LedgerRecord =
+  | ExpensePostedRecord
+  | SettlementPostedRecord
+  | ExpenseCorrectionRecord;
 
 export type SettlementInput = {
   debtorId: string;
@@ -98,7 +112,32 @@ export function expensePayerContributions(
   return record.payers ?? (record.payer ? [record.payer] : []);
 }
 
+export type ExpenseCorrectionInput = {
+  expenseId: string;
+  replacement?: SelectedEqualExpenseInput;
+};
+
 export type ExpenseBalance = { memberId: string; balance: number };
+
+export function isLedgerRecord(record: {
+  type: string;
+}): record is LedgerRecord {
+  return (
+    record.type === "expense-posted" ||
+    record.type === "settlement-posted" ||
+    record.type === "expense-corrected"
+  );
+}
+
+export function inversePostings(
+  postings: readonly ExpensePosting[],
+): ExpensePosting[] {
+  return postings.map(({ memberId, side, amount }) => ({
+    memberId,
+    side: side === "debit" ? "credit" : "debit",
+    amount,
+  }));
+}
 
 export function parseMinorUnits(
   amount: string,
@@ -693,6 +732,151 @@ export function createSettlementRecord(
   };
 }
 
+export function createExpenseCorrection(
+  input: ExpenseCorrectionInput,
+  group: GroupSummary,
+  records: readonly LedgerRecord[],
+  factories: { createId: () => string; now: () => string },
+): Validation<{
+  original: ExpensePostedRecord;
+  correction: ExpenseCorrectionRecord;
+  replacement?: ExpensePostedRecord;
+}> {
+  const original = records.find(
+    (record): record is ExpensePostedRecord =>
+      record.type === "expense-posted" &&
+      record.id === input.expenseId &&
+      record.groupId === group.id,
+  );
+  if (!original) {
+    return {
+      success: false,
+      errors: ["Choose a posted expense from this group."],
+    };
+  }
+  if (
+    records.some(
+      (record) =>
+        record.type === "expense-corrected" &&
+        record.reversesExpenseId === original.id,
+    )
+  ) {
+    return { success: false, errors: ["This expense is already corrected."] };
+  }
+  const historyErrors = expenseCorrectionErrors(records, group.id);
+  if (historyErrors.length > 0) {
+    return { success: false, errors: historyErrors };
+  }
+
+  let replacement: ExpensePostedRecord | undefined;
+  if (input.replacement) {
+    const created = createSelectedEqualExpenseRecord(
+      input.replacement,
+      group,
+      factories,
+    );
+    if (!created.success) return created;
+    replacement = created.value;
+  }
+
+  const correction: ExpenseCorrectionRecord = {
+    id: factories.createId(),
+    groupId: group.id,
+    type: "expense-corrected",
+    schemaVersion: 1,
+    recordedAt: factories.now(),
+    reversesExpenseId: original.id,
+    ...(replacement ? { replacementExpenseId: replacement.id } : {}),
+    postings: inversePostings(original.postings),
+  };
+  const errors = expenseCorrectionErrors(
+    [...records, correction, ...(replacement ? [replacement] : [])],
+    group.id,
+  );
+  if (errors.length > 0) return { success: false, errors };
+  return {
+    success: true,
+    value: { original, correction, ...(replacement ? { replacement } : {}) },
+  };
+}
+
+export function expenseCorrectionErrors(
+  records: readonly LedgerRecord[],
+  groupId: string,
+): string[] {
+  const errors: string[] = [];
+  const byId = new Map(records.map((record) => [record.id, record]));
+  const correctedExpenseIds = new Set<string>();
+
+  for (const record of records) {
+    if (record.type !== "expense-corrected") continue;
+    if (
+      record.schemaVersion !== 1 ||
+      record.groupId !== groupId ||
+      !record.id.trim() ||
+      !record.reversesExpenseId.trim() ||
+      !Number.isFinite(Date.parse(record.recordedAt)) ||
+      !Array.isArray(record.postings)
+    ) {
+      errors.push("Ledger history contains an invalid correction.");
+      continue;
+    }
+
+    const original = byId.get(record.reversesExpenseId);
+    if (original?.type !== "expense-posted" || original.groupId !== groupId) {
+      errors.push(
+        "A correction must reference a posted expense in this group.",
+      );
+      continue;
+    }
+    if (correctedExpenseIds.has(original.id)) {
+      errors.push("An expense can be corrected only once.");
+      continue;
+    }
+    correctedExpenseIds.add(original.id);
+
+    if (record.replacementExpenseId !== undefined) {
+      const replacement = byId.get(record.replacementExpenseId);
+      if (
+        replacement?.type !== "expense-posted" ||
+        replacement.groupId !== groupId ||
+        replacement.id === original.id
+      ) {
+        errors.push(
+          "A correction replacement must be a posted expense in this group.",
+        );
+      }
+    }
+
+    if (!postingsAreInverse(record.postings, original.postings)) {
+      errors.push(
+        "Correction postings must exactly reverse the original expense.",
+      );
+    }
+  }
+
+  return errors;
+}
+
+function postingsAreInverse(
+  correction: readonly ExpensePosting[],
+  original: readonly ExpensePosting[],
+): boolean {
+  if (correction.length !== original.length) return false;
+  const expected = new Map<string, number>();
+  for (const { memberId, side, amount } of original) {
+    const key = `${memberId}\u0000${side === "debit" ? "credit" : "debit"}\u0000${amount}`;
+    expected.set(key, (expected.get(key) ?? 0) + 1);
+  }
+  for (const { memberId, side, amount } of correction) {
+    const key = `${memberId}\u0000${side}\u0000${amount}`;
+    const count = expected.get(key);
+    if (!count) return false;
+    expected.set(key, count - 1);
+  }
+  return [...expected.values()].every((count) => count === 0);
+}
+
 export function projectExpenseBalances(
   records: readonly LedgerRecord[],
   groupId: string,
@@ -707,11 +891,12 @@ export function projectExpenseBalances(
   }
 
   const balances = new Map(members.map(({ id }) => [id, 0]));
-  const errors: string[] = [];
+  const errors: string[] = [...expenseCorrectionErrors(records, groupId)];
   for (const record of records) {
     if (
       (record.type !== "expense-posted" &&
-        record.type !== "settlement-posted") ||
+        record.type !== "settlement-posted" &&
+        record.type !== "expense-corrected") ||
       record.schemaVersion !== 1 ||
       record.groupId !== groupId
     ) {

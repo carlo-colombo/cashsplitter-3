@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks";
 import {
   postCustomSplitCommand,
+  postExpenseCorrectionCommand,
   postMultiPayerExpenseCommand,
   postRatioSplitCommand,
   postSelectedEqualSplitCommand,
@@ -8,6 +9,8 @@ import {
 import { postSettlementCommand } from "../application/settlements";
 import {
   type ExpenseAllocation,
+  type ExpenseCorrectionRecord,
+  type ExpensePostedRecord,
   expensePayerContributions,
   formatMinorUnits,
   type LedgerRecord,
@@ -55,6 +58,11 @@ export function ExpensePanel({
   const [settlementErrors, setSettlementErrors] = useState<string[]>([]);
   const [settlementSaveError, setSettlementSaveError] = useState("");
   const [settlementSaving, setSettlementSaving] = useState(false);
+  const [correctionExpenseId, setCorrectionExpenseId] = useState("");
+  const [replacementAmount, setReplacementAmount] = useState("");
+  const [correctionErrors, setCorrectionErrors] = useState<string[]>([]);
+  const [correctionSaveError, setCorrectionSaveError] = useState("");
+  const [correctionSaving, setCorrectionSaving] = useState(false);
   const names = new Map(group.members.map(({ id, name }) => [id, name]));
   const activeMembers = group.members.filter(({ archived }) => !archived);
   const parsedAmount = amount.trim()
@@ -94,6 +102,30 @@ export function ExpensePanel({
     group.id,
     group.members,
   );
+  const corrections = ledgerRecords.filter(
+    (record): record is ExpenseCorrectionRecord =>
+      record.type === "expense-corrected",
+  );
+  const correctedExpenseIds = new Set(
+    corrections.map(({ reversesExpenseId }) => reversesExpenseId),
+  );
+  const correctableExpenses = ledgerRecords.filter(
+    (record): record is ExpensePostedRecord =>
+      record.type === "expense-posted" && !correctedExpenseIds.has(record.id),
+  );
+  const selectedCorrectionExpense =
+    correctableExpenses.find(({ id }) => id === correctionExpenseId) ??
+    correctableExpenses[0];
+  const parsedReplacementAmount = replacementAmount.trim()
+    ? parseMinorUnits(replacementAmount, group.minorUnitDigits)
+    : null;
+  const replacementPreview =
+    selectedCorrectionExpense && parsedReplacementAmount?.success
+      ? splitEqual(
+          parsedReplacementAmount.value,
+          selectedCorrectionExpense.allocations.map(({ memberId }) => memberId),
+        )
+      : null;
   const owingDebtors = balances.success
     ? balances.value.filter(({ balance }) => balance < 0)
     : [];
@@ -260,6 +292,66 @@ export function ExpensePanel({
     }
   }
 
+  async function handleCorrectionSubmit(
+    event: SubmitEvent & { currentTarget: HTMLFormElement },
+  ) {
+    event.preventDefault();
+    if (!selectedCorrectionExpense) return;
+    setCorrectionErrors([]);
+    setCorrectionSaveError("");
+    const replacement = replacementAmount.trim()
+      ? {
+          description: selectedCorrectionExpense.description,
+          amount: replacementAmount,
+          date: selectedCorrectionExpense.date,
+          payerId:
+            expensePayerContributions(selectedCorrectionExpense)[0]?.memberId ??
+            "",
+          beneficiaryIds: selectedCorrectionExpense.allocations.map(
+            ({ memberId }) => memberId,
+          ),
+        }
+      : undefined;
+    const reversed = formatMinorUnits(
+      selectedCorrectionExpense.total,
+      selectedCorrectionExpense.minorUnitDigits,
+      selectedCorrectionExpense.currency,
+    );
+    if (
+      !window.confirm(
+        replacement
+          ? `Correct “${selectedCorrectionExpense.description}”: reverse ${reversed} and post a replacement? The original stays in history.`
+          : `Correct “${selectedCorrectionExpense.description}” by reversing ${reversed}? The original stays in history.`,
+      )
+    ) {
+      return;
+    }
+
+    setCorrectionSaving(true);
+    try {
+      const result = await postExpenseCorrectionCommand(
+        repository,
+        group.id,
+        { expenseId: selectedCorrectionExpense.id, replacement },
+        newRecordFactories(),
+      );
+      if (!result.success) {
+        setCorrectionErrors(result.errors);
+        return;
+      }
+      if ("cancelled" in result) return;
+      await onPosted();
+      setReplacementAmount("");
+      setCorrectionExpenseId("");
+    } catch (error) {
+      setCorrectionSaveError(
+        errorMessage(error, "Could not save this correction."),
+      );
+    } finally {
+      setCorrectionSaving(false);
+    }
+  }
+
   function updateRatioWeight(memberId: string, weight: string) {
     setRatioWeights((current) => ({ ...current, [memberId]: weight }));
   }
@@ -278,6 +370,22 @@ export function ExpensePanel({
     (left, right) =>
       right.recordedAt.localeCompare(left.recordedAt) ||
       (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
+  );
+  const correctionByExpenseId = new Map(
+    corrections.map((correction) => [correction.reversesExpenseId, correction]),
+  );
+  const replacementExpenseIds = new Set(
+    corrections.flatMap(({ replacementExpenseId }) =>
+      replacementExpenseId ? [replacementExpenseId] : [],
+    ),
+  );
+  const expenseById = new Map(
+    ledgerRecords
+      .filter(
+        (record): record is ExpensePostedRecord =>
+          record.type === "expense-posted",
+      )
+      .map((expense) => [expense.id, expense]),
   );
 
   return (
@@ -538,6 +646,95 @@ export function ExpensePanel({
         )}
       </section>
 
+      <section aria-labelledby="correction-title">
+        <h3 id="correction-title">Correct an expense</h3>
+        <p class="form-help">
+          Corrections append an exact reversal; the original expense stays in
+          history. A replacement is split equally among the original
+          participants and paid by the original's first payer.
+        </p>
+        {correctableExpenses.length === 0 ? (
+          <p class="empty-state">No uncorrected expense to reverse.</p>
+        ) : (
+          <form class="group-form" onSubmit={handleCorrectionSubmit}>
+            <label for="correction-expense">Expense to reverse</label>
+            <select
+              id="correction-expense"
+              name="expenseId"
+              value={selectedCorrectionExpense?.id ?? ""}
+              required
+              onChange={(event) =>
+                setCorrectionExpenseId(event.currentTarget.value)
+              }
+            >
+              {correctableExpenses.map((expense) => (
+                <option key={expense.id} value={expense.id}>
+                  {expense.description} · {expense.date} ·{" "}
+                  {formatMinorUnits(
+                    expense.total,
+                    expense.minorUnitDigits,
+                    expense.currency,
+                  )}
+                </option>
+              ))}
+            </select>
+            <label for="correction-replacement-amount">
+              Replacement amount ({group.currency}), optional
+            </label>
+            <input
+              id="correction-replacement-amount"
+              name="replacementAmount"
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              maxLength={24}
+              value={replacementAmount}
+              aria-describedby="correction-replacement-help"
+              onInput={(event) =>
+                setReplacementAmount(event.currentTarget.value)
+              }
+            />
+            <p id="correction-replacement-help" class="form-help">
+              Leave empty to only reverse the expense.
+            </p>
+            {parsedReplacementAmount && !parsedReplacementAmount.success && (
+              <p class="form-help" role="alert">
+                {parsedReplacementAmount.errors[0]}
+              </p>
+            )}
+            {replacementPreview?.success && (
+              <section
+                class="share-preview"
+                aria-labelledby="correction-preview-title"
+              >
+                <h4 id="correction-preview-title">Replacement preview</h4>
+                <ul>
+                  {replacementPreview.value.map((share) => (
+                    <li key={share.memberId}>
+                      {names.get(share.memberId)}:{" "}
+                      {formatMinorUnits(
+                        share.amount,
+                        group.minorUnitDigits,
+                        group.currency,
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            <button type="submit" disabled={correctionSaving}>
+              {correctionSaving ? "Saving…" : "Post correction"}
+            </button>
+            <ValidationMessages messages={correctionErrors} />
+            {correctionSaveError && (
+              <p class="error-message" role="alert">
+                {correctionSaveError}
+              </p>
+            )}
+          </form>
+        )}
+      </section>
+
       <section aria-labelledby="settlement-title">
         <h3 id="settlement-title">Record a settlement</h3>
         {owingDebtors.length === 0 ? (
@@ -621,7 +818,14 @@ export function ExpensePanel({
             {sortedRecords.map((record) =>
               record.type === "expense-posted" ? (
                 <li key={record.id}>
-                  <strong>{record.description}</strong>
+                  <strong>
+                    {record.description}
+                    {correctionByExpenseId.has(record.id)
+                      ? " (corrected)"
+                      : replacementExpenseIds.has(record.id)
+                        ? " (replacement)"
+                        : ""}
+                  </strong>
                   <span>
                     {formatMinorUnits(
                       record.total,
@@ -645,6 +849,24 @@ export function ExpensePanel({
                           `${names.get(memberId)} ${formatMinorUnits(share, record.minorUnitDigits, record.currency)}`,
                       )
                       .join(", ")}
+                  </span>
+                </li>
+              ) : record.type === "expense-corrected" ? (
+                <li key={record.id}>
+                  <strong>Correction · reversal</strong>
+                  <span>
+                    Reversed{" "}
+                    {expenseById.get(record.reversesExpenseId)
+                      ? `“${expenseById.get(record.reversesExpenseId)?.description}” for ${formatMinorUnits(
+                          expenseById.get(record.reversesExpenseId)?.total ?? 0,
+                          expenseById.get(record.reversesExpenseId)
+                            ?.minorUnitDigits ?? group.minorUnitDigits,
+                          expenseById.get(record.reversesExpenseId)?.currency ??
+                            group.currency,
+                        )}`
+                      : "a posted expense"}
+                    {record.replacementExpenseId ? " · replacement posted" : ""}{" "}
+                    · {record.recordedAt.slice(0, 10)}
                   </span>
                 </li>
               ) : (
