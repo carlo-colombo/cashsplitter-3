@@ -33,6 +33,22 @@ test("loads the installable shell at the Pages base path and offline", async ({
   const manifestResponse = await page.request.get(manifestUrl.href);
   expect(manifestResponse.ok()).toBe(true);
   const manifest = await manifestResponse.json();
+  const faviconHref = await page
+    .locator('link[rel="icon"]')
+    .getAttribute("href");
+  if (!faviconHref) {
+    throw new Error("Favicon link is missing.");
+  }
+  const faviconUrl = new URL(faviconHref, page.url());
+  expect(faviconUrl.pathname).toBe("/cashsplitter-3/icons/icon-192.png");
+  expect((await page.request.get(faviconUrl.href)).ok()).toBe(true);
+  expect(
+    manifest.icons.some(
+      (icon: { src: string }) =>
+        new URL(icon.src, manifestUrl).pathname === faviconUrl.pathname,
+    ),
+  ).toBe(true);
+
   expect(manifest.display).toBe("standalone");
   expect(new URL(manifest.scope, manifestUrl).pathname).toBe(
     "/cashsplitter-3/",
