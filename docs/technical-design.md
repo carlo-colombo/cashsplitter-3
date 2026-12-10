@@ -50,7 +50,7 @@ Use a very light warm yellow/off-white page background with subtle horizontal ru
 
 Every record has a `groupId`. Member IDs are stable opaque IDs scoped to a group. A domain command takes the group context and validates that all referenced payer, beneficiary, debtor, and creditor IDs belong to that same group. New expenses can use active members only; an archived member remains available for settling an outstanding balance. Do not model people as global users shared among groups; that caused unnecessary coupling in an earlier prototype and is not required by the product.
 
-A group uses one currency initially. Keep currency metadata on the group and all monetary amounts in integer minor units. Currency conversion and mixed-currency accounting are out of scope.
+A group uses one currency initially. Keep currency metadata on the group and all monetary amounts in integer minor units. At group creation, validate the currency against the browser's supported ISO 4217 currency values and persist its standard fraction digits as immutable group metadata. Expense entry and arithmetic use that stored precision; never assume every currency has two fraction digits. Currency conversion and mixed-currency accounting are out of scope.
 
 ### Append-only records
 

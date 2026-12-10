@@ -1,4 +1,105 @@
+import { useEffect, useState } from "preact/hooks";
+import {
+  type GroupSummary,
+  type RecordFactories,
+  validateGroupInput,
+  validateMemberName,
+} from "../domain/groups";
+import { addMembers, createGroup, listGroups } from "../storage/groups";
+
 export function App() {
+  const [groups, setGroups] = useState<GroupSummary[]>([]);
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const [createErrors, setCreateErrors] = useState<string[]>([]);
+  const [memberErrors, setMemberErrors] = useState<string[]>([]);
+  const selectedGroup = groups.find((group) => group.id === selectedGroupId);
+
+  useEffect(() => {
+    let cancelled = false;
+    listGroups()
+      .then((savedGroups) => {
+        if (!cancelled) {
+          setGroups(savedGroups);
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setLoadError(errorMessage(error, "Could not load saved groups."));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function handleCreateGroup(
+    event: SubmitEvent & { currentTarget: HTMLFormElement },
+  ) {
+    event.preventDefault();
+    setSaveError("");
+    const form = event.currentTarget;
+    const formData = new FormData(form);
+    const validation = validateGroupInput({
+      name: String(formData.get("name") ?? ""),
+      currency: String(formData.get("currency") ?? ""),
+      memberNames: String(formData.get("members") ?? "").split(/\r?\n/),
+    });
+
+    if (!validation.success) {
+      setCreateErrors(validation.errors);
+      return;
+    }
+
+    setCreateErrors([]);
+    try {
+      const groupId = await createGroup(validation.value, newRecordFactories());
+      setGroups(await listGroups());
+      setSelectedGroupId(groupId);
+      form.reset();
+    } catch (error) {
+      setSaveError(errorMessage(error, "Could not save this group."));
+    }
+  }
+
+  async function handleAddMember(
+    event: SubmitEvent & { currentTarget: HTMLFormElement },
+  ) {
+    event.preventDefault();
+    if (!selectedGroup) {
+      return;
+    }
+
+    setSaveError("");
+    const form = event.currentTarget;
+    const formData = new FormData(form);
+    const validation = validateMemberName(String(formData.get("name") ?? ""));
+    if (!validation.success) {
+      setMemberErrors(validation.errors);
+      return;
+    }
+
+    setMemberErrors([]);
+    try {
+      await addMembers(
+        selectedGroup.id,
+        [validation.value],
+        newRecordFactories(),
+      );
+      setGroups(await listGroups());
+      form.reset();
+    } catch (error) {
+      setSaveError(errorMessage(error, "Could not save this person."));
+    }
+  }
+
   return (
     <div class="app-shell">
       <header class="site-header">
@@ -12,10 +113,149 @@ export function App() {
             A private, offline-first ledger for trusted groups.
           </p>
         </section>
+
+        <section
+          class="workspace"
+          aria-labelledby={selectedGroup ? "group-title" : "groups-title"}
+        >
+          {selectedGroup ? (
+            <>
+              <button
+                class="secondary-button back-button"
+                type="button"
+                onClick={() => {
+                  setSelectedGroupId(null);
+                  setSaveError("");
+                }}
+              >
+                Back to groups
+              </button>
+              <h2 id="group-title">{selectedGroup.name}</h2>
+              <p class="group-currency">Currency: {selectedGroup.currency}</p>
+              <section aria-labelledby="people-title">
+                <h3 id="people-title">People</h3>
+                <ul class="member-list">
+                  {selectedGroup.members.map((member) => (
+                    <li key={member.id}>{member.name}</li>
+                  ))}
+                </ul>
+                <form class="group-form" onSubmit={handleAddMember}>
+                  <label for="new-member-name">Add a person</label>
+                  <input
+                    id="new-member-name"
+                    name="name"
+                    autoComplete="off"
+                    required
+                  />
+                  <button type="submit">Add person</button>
+                  <ValidationMessages messages={memberErrors} />
+                </form>
+              </section>
+            </>
+          ) : (
+            <>
+              <h2 id="groups-title">Your groups</h2>
+              {loading && <p role="status">Loading saved groups…</p>}
+              {loadError && (
+                <p class="error-message" role="alert">
+                  {loadError}
+                </p>
+              )}
+              {saveError && (
+                <p class="error-message" role="alert">
+                  {saveError}
+                </p>
+              )}
+              {!loading && groups.length === 0 && (
+                <p class="empty-state">
+                  No groups saved yet. Create one below.
+                </p>
+              )}
+              {groups.length > 0 && (
+                <ul class="group-list">
+                  {groups.map((group) => (
+                    <li key={group.id}>
+                      <button
+                        class="group-button"
+                        type="button"
+                        aria-label={`Open ${group.name}`}
+                        onClick={() => {
+                          setSelectedGroupId(group.id);
+                          setSaveError("");
+                        }}
+                      >
+                        <strong>{group.name}</strong>
+                        <span>
+                          {group.currency} · {group.members.length}{" "}
+                          {group.members.length === 1 ? "person" : "people"}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <form class="group-form" onSubmit={handleCreateGroup}>
+                <h3>Create a group</h3>
+                <label for="group-name">Group name</label>
+                <input
+                  id="group-name"
+                  name="name"
+                  autoComplete="off"
+                  required
+                />
+                <label for="group-currency">Currency code (ISO 4217)</label>
+                <input
+                  id="group-currency"
+                  name="currency"
+                  type="text"
+                  inputMode="text"
+                  autoCapitalize="characters"
+                  maxLength={3}
+                  defaultValue="USD"
+                  required
+                />
+                <label for="group-members">People, one name per line</label>
+                <textarea id="group-members" name="members" rows={4} required />
+                <button type="submit">Create group</button>
+                <ValidationMessages messages={createErrors} />
+              </form>
+            </>
+          )}
+          {selectedGroup && saveError && (
+            <p class="error-message" role="alert">
+              {saveError}
+            </p>
+          )}
+        </section>
       </main>
       <footer class="site-footer">
         <p>No account or cloud sync.</p>
       </footer>
     </div>
   );
+}
+
+function ValidationMessages({ messages }: { messages: string[] }) {
+  if (messages.length === 0) {
+    return null;
+  }
+
+  return (
+    <ul class="error-list" role="alert">
+      {messages.map((message) => (
+        <li key={message}>{message}</li>
+      ))}
+    </ul>
+  );
+}
+
+function newRecordFactories(): RecordFactories {
+  return {
+    createId: () => crypto.randomUUID(),
+    now: () => new Date().toISOString(),
+  };
+}
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
 }

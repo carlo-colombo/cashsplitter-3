@@ -28,6 +28,7 @@
 ## 1. Groups and expense basics
 
 - [CS3-01 — Create a group and add its people](CS3-01.md)
+- [CS3-14 — Pin Node 26 LTS and remove Actions runtime warnings](CS3-14.md)
 - [CS3-02 — Record an equal-split expense and see balances](CS3-02.md)
 - [CS3-03 — Split equally among selected people](CS3-03.md)
 - [CS3-04 — Split by ratio](CS3-04.md)
