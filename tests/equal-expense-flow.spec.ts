@@ -54,8 +54,29 @@ test("previews an equal split, posts an expense, and reloads balances offline", 
   await expect(
     page.getByRole("region", { name: "Expense history" }).getByText("Dinner"),
   ).toBeVisible();
+
+  await page.getByLabel("Description").fill("Taxi");
+  await page.getByLabel("Amount (USD)").fill("3.00");
+  await page.getByLabel("Paid by").selectOption({ label: "Blair" });
+  await page.getByRole("button", { name: "Post expense" }).click();
+  const offlineHistory = page.getByRole("region", { name: "Expense history" });
+  await expect(offlineHistory.getByRole("listitem")).toHaveCount(2);
+  await expect(offlineHistory.getByText("Taxi")).toBeVisible();
+  const offlineBalances = page
+    .getByRole("region", { name: "Balances" })
+    .getByRole("listitem");
+  await expect(offlineBalances).toHaveCount(3);
+  expect(
+    await zeroSumBalanceCents(await offlineBalances.allTextContents()),
+  ).toBe(0);
+
+  await page.reload();
+  await page.getByRole("button", { name: "Open Three-person trip" }).click();
   await expect(
-    page.getByRole("region", { name: "Balances" }).getByText(/Alex is owed/),
+    page.getByRole("region", { name: "Expense history" }).getByText("Dinner"),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Expense history" }).getByText("Taxi"),
   ).toBeVisible();
   expect(await zeroSumBalanceCents(await balanceItems.allTextContents())).toBe(
     0,
