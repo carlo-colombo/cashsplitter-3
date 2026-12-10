@@ -1,10 +1,14 @@
 import { useState } from "preact/hooks";
-import { postSelectedEqualSplitCommand } from "../application/expenses";
+import {
+  postRatioSplitCommand,
+  postSelectedEqualSplitCommand,
+} from "../application/expenses";
 import {
   type ExpensePostedRecord,
   formatMinorUnits,
   parseMinorUnits,
   projectExpenseBalances,
+  splitByRatio,
   splitEqual,
 } from "../domain/expenses";
 import type { GroupSummary, RecordFactories } from "../domain/groups";
@@ -23,6 +27,8 @@ export function ExpensePanel({
 }) {
   const [amount, setAmount] = useState("");
   const [beneficiaryIds, setBeneficiaryIds] = useState<string[] | null>(null);
+  const [splitMethod, setSplitMethod] = useState<"equal" | "ratio">("equal");
+  const [ratioWeights, setRatioWeights] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<string[]>([]);
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -34,8 +40,22 @@ export function ExpensePanel({
     beneficiaryIds ?? group.members.map(({ id }) => id);
   const preview =
     parsedAmount?.success === true
-      ? splitEqual(parsedAmount.value, selectedBeneficiaryIds)
+      ? splitMethod === "ratio"
+        ? splitByRatio(
+            parsedAmount.value,
+            selectedBeneficiaryIds.map((memberId) => ({
+              memberId,
+              weight: Number(ratioWeights[memberId] ?? "1"),
+            })),
+          )
+        : splitEqual(parsedAmount.value, selectedBeneficiaryIds)
       : null;
+  const ratioByMember = new Map(
+    selectedBeneficiaryIds.map((memberId) => [
+      memberId,
+      ratioWeights[memberId] ?? "1",
+    ]),
+  );
   const balances = projectExpenseBalances(expenses, group.id, group.members);
 
   async function handleSubmit(
@@ -48,18 +68,33 @@ export function ExpensePanel({
     const formData = new FormData(form);
     setSaving(true);
     try {
-      const result = await postSelectedEqualSplitCommand(
-        repository,
-        group.id,
-        {
-          description: String(formData.get("description") ?? ""),
-          amount: String(formData.get("amount") ?? ""),
-          date: String(formData.get("date") ?? ""),
-          payerId: String(formData.get("payerId") ?? ""),
-          beneficiaryIds: formData.getAll("beneficiaryIds").map(String),
-        },
-        newRecordFactories(),
-      );
+      const expense = {
+        description: String(formData.get("description") ?? ""),
+        amount: String(formData.get("amount") ?? ""),
+        date: String(formData.get("date") ?? ""),
+        payerId: String(formData.get("payerId") ?? ""),
+      };
+      const selectedIds = formData.getAll("beneficiaryIds").map(String);
+      const result =
+        splitMethod === "ratio"
+          ? await postRatioSplitCommand(
+              repository,
+              group.id,
+              {
+                ...expense,
+                ratios: selectedIds.map((memberId) => ({
+                  memberId,
+                  weight: Number(formData.get(`ratioWeight-${memberId}`)),
+                })),
+              },
+              newRecordFactories(),
+            )
+          : await postSelectedEqualSplitCommand(
+              repository,
+              group.id,
+              { ...expense, beneficiaryIds: selectedIds },
+              newRecordFactories(),
+            );
       if (!result.success) {
         setErrors(result.errors);
         return;
@@ -69,11 +104,17 @@ export function ExpensePanel({
       form.reset();
       setAmount("");
       setBeneficiaryIds(null);
+      setSplitMethod("equal");
+      setRatioWeights({});
     } catch (error) {
       setSaveError(errorMessage(error, "Could not save this expense."));
     } finally {
       setSaving(false);
     }
+  }
+
+  function updateRatioWeight(memberId: string, weight: string) {
+    setRatioWeights((current) => ({ ...current, [memberId]: weight }));
   }
 
   function toggleBeneficiary(memberId: string, checked: boolean) {
@@ -127,6 +168,17 @@ export function ExpensePanel({
           <p id="expense-amount-help" class="form-help">
             Enter an amount with up to {group.minorUnitDigits} decimal places.
           </p>
+          <label for="expense-split-method">Split method</label>
+          <select
+            id="expense-split-method"
+            value={splitMethod}
+            onChange={(event) =>
+              setSplitMethod(event.currentTarget.value as "equal" | "ratio")
+            }
+          >
+            <option value="equal">Equal shares</option>
+            <option value="ratio">Ratio shares</option>
+          </select>
           <label for="expense-payer">Paid by</label>
           <select
             id="expense-payer"
@@ -157,17 +209,53 @@ export function ExpensePanel({
               </label>
             ))}
           </fieldset>
+          {splitMethod === "ratio" && (
+            <fieldset class="ratio-options">
+              <legend>Ratio per person</legend>
+              <p id="ratio-weight-help" class="form-help">
+                Enter a positive whole number for each selected person, such as
+                2, 1, 1.
+              </p>
+              {selectedBeneficiaryIds.map((memberId) => (
+                <label key={memberId} for={`ratio-weight-${memberId}`}>
+                  {names.get(memberId)} ratio parts
+                  <input
+                    id={`ratio-weight-${memberId}`}
+                    name={`ratioWeight-${memberId}`}
+                    type="number"
+                    inputMode="numeric"
+                    min="1"
+                    step="1"
+                    value={ratioWeights[memberId] ?? "1"}
+                    aria-describedby="ratio-weight-help"
+                    required
+                    onInput={(event) =>
+                      updateRatioWeight(memberId, event.currentTarget.value)
+                    }
+                  />
+                </label>
+              ))}
+            </fieldset>
+          )}
           <section
             class="share-preview"
             aria-labelledby="share-preview-title"
             aria-live="polite"
           >
-            <h4 id="share-preview-title">Equal-share preview</h4>
+            <h4 id="share-preview-title">
+              {splitMethod === "ratio"
+                ? "Ratio-share preview"
+                : "Equal-share preview"}
+            </h4>
             {preview?.success ? (
               <ul>
                 {preview.value.map((share) => (
                   <li key={share.memberId}>
-                    {names.get(share.memberId)}:{" "}
+                    {names.get(share.memberId)}
+                    {splitMethod === "ratio"
+                      ? ` (${ratioByMember.get(share.memberId)} parts)`
+                      : ""}
+                    :{" "}
                     {formatMinorUnits(
                       share.amount,
                       group.minorUnitDigits,
@@ -180,9 +268,11 @@ export function ExpensePanel({
               <p>
                 {parsedAmount && !parsedAmount.success
                   ? parsedAmount.errors[0]
-                  : selectedBeneficiaryIds.length === 0
-                    ? "Select at least one person to preview shares."
-                    : "Enter an amount to preview each person's share."}
+                  : preview && !preview.success
+                    ? preview.errors[0]
+                    : selectedBeneficiaryIds.length === 0
+                      ? "Select at least one person to preview shares."
+                      : "Enter an amount to preview each person's share."}
               </p>
             )}
           </section>

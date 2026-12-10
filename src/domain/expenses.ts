@@ -11,6 +11,11 @@ export type ExpenseAllocation = {
   amount: number;
 };
 
+export type ExpenseRatio = {
+  memberId: string;
+  weight: number;
+};
+
 export type ExpensePostedRecord = {
   id: string;
   groupId: string;
@@ -24,7 +29,8 @@ export type ExpensePostedRecord = {
   minorUnitDigits: number;
   payer: { memberId: string; amount: number };
   allocations: ExpenseAllocation[];
-  allocationMethod: "equal" | "selected-equal";
+  allocationMethod: "equal" | "selected-equal" | "ratio";
+  ratios?: ExpenseRatio[];
   postings: ExpensePosting[];
 };
 
@@ -37,6 +43,10 @@ export type EqualExpenseInput = {
 
 export type SelectedEqualExpenseInput = EqualExpenseInput & {
   beneficiaryIds: readonly string[];
+};
+
+export type RatioExpenseInput = EqualExpenseInput & {
+  ratios: readonly ExpenseRatio[];
 };
 
 export type ExpenseBalance = { memberId: string; balance: number };
@@ -132,7 +142,68 @@ export function createEqualExpenseRecord(
     factories,
     group.members.map(({ id }) => id),
     "equal",
+    (total, memberIds) => splitEqual(total, memberIds),
   );
+}
+
+export function splitByRatio(
+  total: number,
+  ratios: readonly ExpenseRatio[],
+): Validation<ExpenseAllocation[]> {
+  if (!Number.isSafeInteger(total) || total <= 0) {
+    return {
+      success: false,
+      errors: ["Expense total must be a positive safe integer."],
+    };
+  }
+  if (
+    ratios.length === 0 ||
+    ratios.some(
+      (ratio) =>
+        !ratio ||
+        typeof ratio.memberId !== "string" ||
+        !ratio.memberId.trim() ||
+        !Number.isSafeInteger(ratio.weight) ||
+        ratio.weight <= 0,
+    ) ||
+    new Set(ratios.map(({ memberId }) => memberId)).size !== ratios.length
+  ) {
+    return {
+      success: false,
+      errors: ["Choose unique people with positive whole-number ratios."],
+    };
+  }
+
+  const totalWeight = ratios.reduce(
+    (sum, { weight }) => sum + BigInt(weight),
+    0n,
+  );
+  const shares = ratios.map(({ memberId, weight }) => {
+    const numerator = BigInt(total) * BigInt(weight);
+    return {
+      memberId,
+      amount: numerator / totalWeight,
+      remainder: numerator % totalWeight,
+    };
+  });
+  const allocated = shares.reduce((sum, { amount }) => sum + amount, 0n);
+  const leftover = Number(BigInt(total) - allocated);
+  const remainderOrder = [...shares].sort(
+    (left, right) =>
+      (left.remainder > right.remainder ? -1 : 0) ||
+      (left.remainder < right.remainder ? 1 : 0) ||
+      compareIds(left.memberId, right.memberId),
+  );
+  for (let index = 0; index < leftover; index += 1) {
+    remainderOrder[index].amount += 1n;
+  }
+
+  return {
+    success: true,
+    value: shares
+      .map(({ memberId, amount }) => ({ memberId, amount: Number(amount) }))
+      .sort((left, right) => compareIds(left.memberId, right.memberId)),
+  };
 }
 
 export function createSelectedEqualExpenseRecord(
@@ -159,6 +230,40 @@ export function createSelectedEqualExpenseRecord(
     factories,
     input.beneficiaryIds,
     "selected-equal",
+    (total, memberIds) => splitEqual(total, memberIds),
+  );
+}
+
+export function createRatioExpenseRecord(
+  input: RatioExpenseInput,
+  group: GroupSummary,
+  factories: { createId: () => string; now: () => string },
+): Validation<ExpensePostedRecord> {
+  if (
+    !Array.isArray(input.ratios) ||
+    input.ratios.some(
+      (ratio) =>
+        !ratio ||
+        typeof ratio.memberId !== "string" ||
+        !group.members.some((member) => member.id === ratio.memberId),
+    )
+  ) {
+    return {
+      success: false,
+      errors: ["Choose people from this group to share the expense."],
+    };
+  }
+  const ratios = [...input.ratios].sort((left, right) =>
+    compareIds(left.memberId, right.memberId),
+  );
+  return createExpenseRecord(
+    input,
+    group,
+    factories,
+    ratios.map(({ memberId }) => memberId),
+    "ratio",
+    (total) => splitByRatio(total, ratios),
+    ratios,
   );
 }
 
@@ -168,6 +273,11 @@ function createExpenseRecord(
   factories: { createId: () => string; now: () => string },
   beneficiaryIds: readonly string[],
   allocationMethod: ExpensePostedRecord["allocationMethod"],
+  allocate: (
+    total: number,
+    memberIds: readonly string[],
+  ) => Validation<ExpenseAllocation[]>,
+  ratios?: ExpenseRatio[],
 ): Validation<ExpensePostedRecord> {
   const errors: string[] = [];
   const description = input.description.trim();
@@ -184,7 +294,7 @@ function createExpenseRecord(
     return { success: false, errors };
   }
 
-  const allocations = splitEqual(total.value, beneficiaryIds);
+  const allocations = allocate(total.value, beneficiaryIds);
   if (!allocations.success) return allocations;
 
   const record: ExpensePostedRecord = {
@@ -201,6 +311,7 @@ function createExpenseRecord(
     payer: { memberId: payer.id, amount: total.value },
     allocations: allocations.value,
     allocationMethod,
+    ...(ratios ? { ratios } : {}),
     postings: [
       ...allocations.value
         .filter((allocation) => allocation.amount > 0)

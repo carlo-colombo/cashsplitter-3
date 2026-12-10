@@ -1,4 +1,4 @@
-import type { ExpensePostedRecord } from "../domain/expenses";
+import { type ExpensePostedRecord, splitByRatio } from "../domain/expenses";
 import {
   createGroupRecords,
   createMemberRecords,
@@ -42,12 +42,31 @@ function hasBalancedExpense(record: ExpensePostedRecord): boolean {
     !Number.isSafeInteger(record.payer.amount) ||
     record.payer.amount !== record.total ||
     (record.allocationMethod !== "equal" &&
-      record.allocationMethod !== "selected-equal") ||
+      record.allocationMethod !== "selected-equal" &&
+      record.allocationMethod !== "ratio") ||
     !Array.isArray(record.allocations) ||
     !Array.isArray(record.postings)
   ) {
     return false;
   }
+
+  if (record.allocationMethod === "ratio") {
+    if (!Array.isArray(record.ratios)) return false;
+    const expected = splitByRatio(record.total, record.ratios);
+    if (
+      !expected.success ||
+      expected.value.length !== record.allocations.length ||
+      expected.value.some(
+        ({ memberId, amount }) =>
+          !record.allocations.some(
+            (allocation) =>
+              allocation.memberId === memberId && allocation.amount === amount,
+          ),
+      )
+    ) {
+      return false;
+    }
+  } else if (record.ratios !== undefined) return false;
 
   const allocationIds = new Set<string>();
   const expectedDebits = new Map<string, number>();

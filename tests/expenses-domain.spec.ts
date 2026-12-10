@@ -1,10 +1,12 @@
 import { expect, test } from "@playwright/test";
 import {
   createEqualExpenseRecord,
+  createRatioExpenseRecord,
   createSelectedEqualExpenseRecord,
   formatMinorUnits,
   parseMinorUnits,
   projectExpenseBalances,
+  splitByRatio,
   splitEqual,
 } from "../src/domain/expenses";
 import type { GroupSummary } from "../src/domain/groups";
@@ -57,6 +59,160 @@ test("splits a positive safe total by stable member ID and assigns remainders de
   expect(splitEqual(Number.MAX_SAFE_INTEGER + 1, ["a"]).success).toBe(false);
   expect(splitEqual(1, []).success).toBe(false);
   expect(splitEqual(1, ["a", "a"]).success).toBe(false);
+});
+
+test("allocates positive integer ratios exactly with deterministic safe remainders", () => {
+  expect(
+    splitByRatio(1001, [
+      { memberId: "member-c", weight: 1 },
+      { memberId: "member-a", weight: 2 },
+      { memberId: "member-b", weight: 1 },
+    ]),
+  ).toEqual({
+    success: true,
+    value: [
+      { memberId: "member-a", amount: 501 },
+      { memberId: "member-b", amount: 250 },
+      { memberId: "member-c", amount: 250 },
+    ],
+  });
+  expect(
+    splitByRatio(5, [
+      { memberId: "member-c", weight: 1 },
+      { memberId: "member-a", weight: 1 },
+      { memberId: "member-b", weight: 1 },
+    ]),
+  ).toMatchObject({
+    value: [
+      { memberId: "member-a", amount: 2 },
+      { memberId: "member-b", amount: 2 },
+      { memberId: "member-c", amount: 1 },
+    ],
+  });
+  expect(
+    splitByRatio(1, [
+      { memberId: "a", weight: 1 },
+      { memberId: "b", weight: 1 },
+      { memberId: "c", weight: 1 },
+    ]),
+  ).toMatchObject({
+    value: [
+      { memberId: "a", amount: 1 },
+      { memberId: "b", amount: 0 },
+      { memberId: "c", amount: 0 },
+    ],
+  });
+
+  const maxAmount = splitByRatio(Number.MAX_SAFE_INTEGER, [
+    { memberId: "a", weight: Number.MAX_SAFE_INTEGER },
+    { memberId: "b", weight: Number.MAX_SAFE_INTEGER - 1 },
+  ]);
+  expect(maxAmount.success).toBe(true);
+  if (maxAmount.success) {
+    expect(
+      maxAmount.value.every(({ amount }) => Number.isSafeInteger(amount)),
+    ).toBe(true);
+    expect(
+      maxAmount.value.reduce((sum, { amount }) => sum + BigInt(amount), 0n),
+    ).toBe(BigInt(Number.MAX_SAFE_INTEGER));
+  }
+
+  expect(splitByRatio(0, [{ memberId: "a", weight: 1 }]).success).toBe(false);
+  expect(
+    splitByRatio(Number.MAX_SAFE_INTEGER + 1, [{ memberId: "a", weight: 1 }])
+      .success,
+  ).toBe(false);
+  expect(splitByRatio(10, []).success).toBe(false);
+  expect(splitByRatio(10, [{ memberId: "a", weight: 0 }]).success).toBe(false);
+  expect(splitByRatio(10, [{ memberId: "a", weight: -1 }]).success).toBe(false);
+  expect(splitByRatio(10, [{ memberId: "a", weight: 1.5 }]).success).toBe(
+    false,
+  );
+  expect(
+    splitByRatio(10, [{ memberId: "a", weight: Number.MAX_SAFE_INTEGER + 1 }])
+      .success,
+  ).toBe(false);
+  expect(
+    splitByRatio(10, [
+      { memberId: "a", weight: 1 },
+      { memberId: "a", weight: 2 },
+    ]).success,
+  ).toBe(false);
+});
+
+test("builds one balanced, group-scoped ratio expense journal", () => {
+  const expense = createRatioExpenseRecord(
+    {
+      description: "Shared dinner",
+      amount: "10.01",
+      date: "2026-03-22",
+      payerId: "member-a",
+      ratios: [
+        { memberId: "member-c", weight: 1 },
+        { memberId: "member-a", weight: 2 },
+        { memberId: "member-b", weight: 1 },
+      ],
+    },
+    group,
+    { createId: () => "ratio-expense", now: () => "2026-03-22T12:00:00.000Z" },
+  );
+  expect(expense).toMatchObject({
+    success: true,
+    value: {
+      allocationMethod: "ratio",
+      ratios: [
+        { memberId: "member-a", weight: 2 },
+        { memberId: "member-b", weight: 1 },
+        { memberId: "member-c", weight: 1 },
+      ],
+      allocations: [
+        { memberId: "member-a", amount: 501 },
+        { memberId: "member-b", amount: 250 },
+        { memberId: "member-c", amount: 250 },
+      ],
+      postings: [
+        { memberId: "member-a", side: "debit", amount: 501 },
+        { memberId: "member-b", side: "debit", amount: 250 },
+        { memberId: "member-c", side: "debit", amount: 250 },
+        { memberId: "member-a", side: "credit", amount: 1001 },
+      ],
+    },
+  });
+  if (expense.success) {
+    const debits = expense.value.postings
+      .filter(({ side }) => side === "debit")
+      .reduce((sum, { amount }) => sum + amount, 0);
+    const credits = expense.value.postings
+      .filter(({ side }) => side === "credit")
+      .reduce((sum, { amount }) => sum + amount, 0);
+    expect(debits).toBe(expense.value.total);
+    expect(credits).toBe(expense.value.total);
+  }
+
+  const input = {
+    description: "Shared dinner",
+    amount: "10.01",
+    date: "2026-03-22",
+    payerId: "member-a",
+  };
+  const factories = { createId: () => "unused", now: () => "unused" };
+  expect(
+    createRatioExpenseRecord(
+      { ...input, ratios: [{ memberId: "foreign-member", weight: 1 }] },
+      group,
+      factories,
+    ),
+  ).toMatchObject({
+    success: false,
+    errors: [expect.stringContaining("this group")],
+  });
+  expect(
+    createRatioExpenseRecord(
+      { ...input, ratios: [{ memberId: "member-a", weight: 0 }] },
+      group,
+      factories,
+    ).success,
+  ).toBe(false);
 });
 
 test("builds one balanced, group-scoped immutable expense journal", () => {

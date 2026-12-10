@@ -3,6 +3,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { exportGroupBundleCommand } from "../src/application/group-export";
 import {
   createEqualExpenseRecord,
+  createRatioExpenseRecord,
   createSelectedEqualExpenseRecord,
   type ExpensePostedRecord,
 } from "../src/domain/expenses";
@@ -167,6 +168,24 @@ test("exports an IndexedDB group's exact records and expenses for a round trip",
   if (!selectedExpense.success) return;
   await repository.postExpense(selectedExpense.value);
 
+  const ratioExpense = createRatioExpenseRecord(
+    {
+      description: "Ratio lunch",
+      amount: "10.01",
+      date: "2026-03-22",
+      payerId: group.members[0].id,
+      ratios: [
+        { memberId: group.members[0].id, weight: 2 },
+        { memberId: group.members[1].id, weight: 1 },
+      ],
+    },
+    group,
+    factories,
+  );
+  expect(ratioExpense.success).toBe(true);
+  if (!ratioExpense.success) return;
+  await repository.postExpense(ratioExpense.value);
+
   const expectedRecords = [
     ...(await repository.listGroupRecords(groupId)),
     ...(await repository.listExpenses(groupId)),
@@ -187,6 +206,36 @@ test("exports an IndexedDB group's exact records and expenses for a round trip",
       group: { name: "Storage trip", currency: "EUR" },
       records: expectedRecords,
     },
+  });
+  if (!decoded.success) return;
+  expect(
+    decoded.value.records.find(
+      (record) =>
+        record.type === "expense-posted" && record.allocationMethod === "ratio",
+    ),
+  ).toMatchObject({
+    ratios: expect.arrayContaining([
+      { memberId: group.members[0].id, weight: 2 },
+      { memberId: group.members[1].id, weight: 1 },
+    ]),
+  });
+
+  const tampered = JSON.parse(serializeGroupBundle(exported.value)) as {
+    records: Array<Record<string, unknown>>;
+  };
+  const ratioRecord = tampered.records.find(
+    (record) => record.allocationMethod === "ratio",
+  );
+  const ratios = ratioRecord?.ratios as Array<{
+    memberId: string;
+    weight: number;
+  }>;
+  ratios[0].weight += 1;
+  expect(decodeGroupBundle(JSON.stringify(tampered))).toMatchObject({
+    success: false,
+    errors: [
+      "The bundle contains an expense with invalid group references or ledger amounts.",
+    ],
   });
   expect(await repository.listGroupRecords("another-group")).toEqual([]);
 });

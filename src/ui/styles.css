@@ -236,9 +236,18 @@ h1 {
   border: 0;
 }
 
-.beneficiary-options legend {
+.beneficiary-options legend,
+.ratio-options legend {
   padding: 0;
   font-weight: 650;
+}
+
+.ratio-options {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 .beneficiary-options label {

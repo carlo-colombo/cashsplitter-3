@@ -1,7 +1,9 @@
 import {
   type EqualExpenseInput,
   type ExpensePostedRecord,
+  type ExpenseRatio,
   formatMinorUnits,
+  type RatioExpenseInput,
   type SelectedEqualExpenseInput,
 } from "../domain/expenses";
 import type {
@@ -17,6 +19,7 @@ import { serializeGroupBundle } from "../share/group-bundle";
 import type { GroupRepository } from "../storage/groups";
 import {
   postEqualExpenseCommand,
+  postRatioSplitCommand,
   postSelectedEqualSplitCommand,
 } from "./expenses";
 import { exportGroupBundleCommand } from "./group-export";
@@ -336,6 +339,69 @@ function createWebMcpTools(dependencies: WebMcpDependencies): Tool[] {
   });
 
   register({
+    name: "post_ratio_split",
+    title: "Post a ratio-split expense",
+    description:
+      "Post an expense using positive whole-number member ratios after showing the exact shares for confirmation.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        groupId: { type: "string", minLength: 1 },
+        description: { type: "string", minLength: 1 },
+        amount: { type: "string", pattern: "^[0-9]+([.][0-9]+)?$" },
+        date: { type: "string", format: "date" },
+        payerId: { type: "string", minLength: 1 },
+        ratios: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              memberId: { type: "string", minLength: 1 },
+              weight: { type: "integer", minimum: 1 },
+            },
+            required: ["memberId", "weight"],
+            additionalProperties: false,
+          },
+          minItems: 1,
+        },
+      },
+      required: [
+        "groupId",
+        "description",
+        "amount",
+        "date",
+        "payerId",
+        "ratios",
+      ],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["posted", "cancelled"] },
+        recordId: { type: "string" },
+      },
+      required: ["status"],
+      additionalProperties: false,
+    },
+    annotations: { consequentialHint: true },
+    execute: async (input) => {
+      const { groupId, ...expense } = parseRatioExpenseInput(input);
+      const result = await postRatioSplitCommand(
+        dependencies.repository,
+        groupId,
+        expense,
+        dependencies.factories(),
+        (record, group) =>
+          dependencies.confirm(expenseConfirmation(record, group)),
+      );
+      if (!result.success) throw new Error(result.errors.join(" "));
+      if ("cancelled" in result) return { status: "cancelled" };
+      return { status: "posted", recordId: result.value };
+    },
+  });
+
+  register({
     name: "export_group_bundle",
     title: "Export a group bundle",
     description:
@@ -509,18 +575,45 @@ function parseSelectedExpenseInput(
   return { ...expense, beneficiaryIds: input.beneficiaryIds };
 }
 
+function parseRatioExpenseInput(
+  input: Record<string, unknown>,
+): RatioExpenseInput & { groupId: string } {
+  const expense = parseExpenseInput(input);
+  if (!Array.isArray(input.ratios) || !input.ratios.every(isRatioInput)) {
+    throw new Error("Provide positive whole-number ratios for group members.");
+  }
+  return { ...expense, ratios: input.ratios };
+}
+
+function isRatioInput(value: unknown): value is ExpenseRatio {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    "memberId" in value &&
+    typeof value.memberId === "string" &&
+    "weight" in value &&
+    typeof value.weight === "number"
+  );
+}
+
 function expenseConfirmation(
   record: ExpensePostedRecord,
   group: GroupSummary,
 ): string {
   const names = new Map(group.members.map(({ id, name }) => [id, name]));
+  const ratioByMember = new Map(
+    record.ratios?.map(({ memberId, weight }) => [memberId, weight]),
+  );
   const shares = record.allocations
     .map(
       ({ memberId, amount }) =>
-        `${names.get(memberId)}: ${formatMinorUnits(amount, record.minorUnitDigits, record.currency)}`,
+        `${names.get(memberId)}${record.allocationMethod === "ratio" ? ` (${ratioByMember.get(memberId)} parts)` : ""}: ${formatMinorUnits(amount, record.minorUnitDigits, record.currency)}`,
     )
     .join(", ");
-  return `Post “${record.description}” to “${group.name}” on ${record.date} for ${formatMinorUnits(record.total, record.minorUnitDigits, record.currency)}. Paid by ${names.get(record.payer.memberId)}. Equal shares: ${shares}.`;
+  const splitLabel =
+    record.allocationMethod === "ratio" ? "Ratio shares" : "Equal shares";
+  return `Post “${record.description}” to “${group.name}” on ${record.date} for ${formatMinorUnits(record.total, record.minorUnitDigits, record.currency)}. Paid by ${names.get(record.payer.memberId)}. ${splitLabel}: ${shares}.`;
 }
 
 function parseGroupId(input: Record<string, unknown>): string {

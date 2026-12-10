@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { IDBFactory } from "fake-indexeddb";
 import {
   createEqualExpenseRecord,
+  createRatioExpenseRecord,
   createSelectedEqualExpenseRecord,
 } from "../src/domain/expenses";
 import { createGroupRepository } from "../src/storage/groups";
@@ -150,6 +151,68 @@ test("stores only selected member postings and rejects an unbalanced expense", a
     group.members[2].id,
   );
   expect(stored).toEqual(expense.value);
+});
+
+test("atomically stores only ratio allocations that match safe integer weights", async () => {
+  const databaseFactory = new IDBFactory();
+  const repository = createGroupRepository(databaseFactory);
+  let nextId = 0;
+  const factories = {
+    createId: () => `record-${nextId++}`,
+    now: () => "2026-03-22T12:00:00.000Z",
+  };
+  const groupId = await repository.createGroup(
+    {
+      name: "Ratio dinner",
+      currency: "USD",
+      minorUnitDigits: 2,
+      memberNames: ["Alex", "Blair", "Casey"],
+    },
+    factories,
+  );
+  const group = (await repository.listGroups())[0];
+  const selectedIds = group.members.slice(0, 2).map(({ id }) => id);
+  const expense = createRatioExpenseRecord(
+    {
+      description: "Dinner",
+      amount: "10.01",
+      date: "2026-03-22",
+      payerId: selectedIds[0],
+      ratios: [
+        { memberId: selectedIds[0], weight: 2 },
+        { memberId: selectedIds[1], weight: 1 },
+      ],
+    },
+    group,
+    { createId: () => "ratio-expense", now: factories.now },
+  );
+  expect(expense.success).toBe(true);
+  if (!expense.success) return;
+
+  await expect(
+    repository.postExpense({
+      ...expense.value,
+      ratios: expense.value.ratios?.map(({ memberId }) => ({
+        memberId,
+        weight: 1,
+      })),
+    }),
+  ).rejects.toThrow("Expense allocations and postings must balance.");
+  await expect(repository.listExpenses(groupId)).resolves.toEqual([]);
+
+  await repository.postExpense(expense.value);
+  await expect(
+    createGroupRepository(databaseFactory).listExpenses(groupId),
+  ).resolves.toEqual([expense.value]);
+  await expect(
+    repository.postExpense({
+      ...expense.value,
+      ratios: [{ memberId: selectedIds[0], weight: 0 }],
+    }),
+  ).rejects.toThrow("Expense allocations and postings must balance.");
+  await expect(repository.listExpenses(groupId)).resolves.toEqual([
+    expense.value,
+  ]);
 });
 
 test("rejects an expense whose group currency precision no longer matches storage", async () => {

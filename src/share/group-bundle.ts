@@ -1,4 +1,8 @@
-import { type ExpensePostedRecord, splitEqual } from "../domain/expenses";
+import {
+  type ExpensePostedRecord,
+  splitByRatio,
+  splitEqual,
+} from "../domain/expenses";
 import type {
   GroupCreatedRecord,
   GroupRecord,
@@ -184,8 +188,18 @@ function isExpensePostedRecord(value: unknown): value is ExpensePostedRecord {
         Number.isSafeInteger(allocation.amount) &&
         (allocation.amount as number) >= 0,
     ) &&
-    (value.allocationMethod === "equal" ||
+    (((value.allocationMethod === "equal" ||
       value.allocationMethod === "selected-equal") &&
+      value.ratios === undefined) ||
+      (value.allocationMethod === "ratio" &&
+        Array.isArray(value.ratios) &&
+        value.ratios.every(
+          (ratio) =>
+            isObject(ratio) &&
+            isNonEmptyString(ratio.memberId) &&
+            Number.isSafeInteger(ratio.weight) &&
+            (ratio.weight as number) > 0,
+        ))) &&
     Array.isArray(value.postings) &&
     value.postings.every(
       (posting) =>
@@ -237,7 +251,10 @@ function isValidExpense(
     allocationTotal += BigInt(allocation.amount);
   }
   if (allocationTotal !== BigInt(record.total)) return false;
-  const expectedAllocations = splitEqual(record.total, [...allocations.keys()]);
+  const expectedAllocations =
+    record.allocationMethod === "ratio" && record.ratios
+      ? splitByRatio(record.total, record.ratios)
+      : splitEqual(record.total, [...allocations.keys()]);
   if (
     !expectedAllocations.success ||
     expectedAllocations.value.some(
