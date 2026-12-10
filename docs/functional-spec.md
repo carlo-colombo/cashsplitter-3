@@ -62,6 +62,7 @@ Validation rejects zero/negative totals, empty payers or beneficiaries, non-fini
 ## 7. Mobile-first usability and accessibility
 
 - Use a light notebook-paper theme: very light warm yellow/off-white page, subtle light purple/blue horizontal ruled lines, and a flat modern interface. Do not use skeuomorphic effects or fake cursive; use readable fonts.
+- Keep visual styling in a dedicated CSS file. Components/HTML should contain semantic structure and minimal class hooks, not inline styles, embedded style blocks, or styling logic.
 - Design for a narrow phone viewport first; forms and primary actions are usable by touch without horizontal scrolling.
 - Use semantic labels, keyboard-operable controls, visible focus, sufficient contrast, and clear validation/error text.
 - Keep expense amounts, payer(s), split participants, and resulting per-person shares visible before an expense is posted.

@@ -29,7 +29,7 @@ src/
   domain/       groups, split allocation, ledger, balance projection, import validation
   storage/      IndexedDB schema, append/read operations, migrations
   share/        versioned export/import bundle codec and preview/merge planning
-  ui/           screens, forms, accessible components
+  ui/           screens, forms, accessible components, styles.css
   app/          routing and app composition
 static/         HTML shell, manifest, icons, locally bundled assets
  tests/         domain tests, storage/import tests, browser end-to-end tests
@@ -40,7 +40,9 @@ Use Node.js, TypeScript `>7.0.0`, Preact, and Vite `>8.0.0` for the static SPA. 
 
 ### Visual direction
 
-Use a very light warm yellow/off-white page background with subtle horizontal ruled lines in a light purple/blue. Prefer CSS color tokens and a low-contrast repeating linear gradient; do not use aged-paper images, stains, faux texture, drop-shadow props, or other skeuomorphic decoration. Keep components flat and modern. Use a readable sans-serif/system font stack, comfortable line-height, and no cursive or fake handwriting fonts. Text, controls, focus rings, and validation messages must remain clear over the lines; check contrast at phone sizes.
+Put authored visual styling in one dedicated file, `src/ui/styles.css`, imported once by the app. Components/HTML provide semantic structure with minimal class hooks; do not add inline style attributes, embedded `<style>` blocks, CSS-in-JS, or presentation logic to components. Use CSS custom properties for the theme.
+
+Use a very light warm yellow/off-white page background with subtle horizontal ruled lines in a light purple/blue. Prefer a low-contrast repeating linear gradient; do not use aged-paper images, stains, faux texture, drop-shadow props, or other skeuomorphic decoration. Keep components flat and modern. Use a readable sans-serif/system font stack, comfortable line-height, and no cursive or fake handwriting fonts. Text, controls, focus rings, and validation messages must remain clear over the lines; check contrast at phone sizes.
 
 ## 3. Domain and ledger model
 
@@ -165,6 +167,6 @@ Deploy only the generated static artifact, not repository source/test files. Tes
 
 ## 9. Accepted decisions and remaining risks
 
-The owner decisions are recorded in [`decision-records.md`](./decision-records.md): member subledger ledger model; Node + TypeScript + Preact + Vite; order-independent records with timestamps as metadata; no fixed import size/count limit with all-or-nothing merge; archive members; and current stable Chrome on Android as the share-target acceptance platform.
+The owner decisions are recorded in [`decision-records.md`](./decision-records.md): member subledger ledger model; Node + TypeScript + Preact + Vite; order-independent records with timestamps as metadata; no fixed import size/count limit with all-or-nothing merge; archive members; current stable Chrome on Android as the share-target acceptance platform; and a light notebook-paper theme implemented in a dedicated CSS file.
 
 Remaining risk: with no fixed import cap, very large files may exceed a phone browser's available memory or processing time. Import validation and preview must complete before writes; any parse/resource failure must leave local data unchanged and explain the failure.

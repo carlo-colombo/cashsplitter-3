@@ -53,3 +53,9 @@
 **Implementation guidance:** Prefer CSS color tokens and a subtle ruled-line gradient over paper images, stains, shadows, or decorative notebook props. Keep the rules low-contrast enough that they do not compete with text, controls, focus indicators, or validation messages. Choose final colors and font sizes by checking contrast and readability on phone-sized screens.
 
 **Rationale:** The page should feel lightly paper-inspired without imitating a physical notebook or reducing usability.
+
+## PDR-004 — Keep styling in a stylesheet
+
+**Decision:** Put visual styling in a dedicated CSS file, imported once by the app. Keep components and HTML focused on semantic structure with only the class hooks needed to apply styles. Avoid inline style attributes, embedded `<style>` blocks, and CSS-in-JS for ordinary presentation.
+
+**Rationale:** Centralized CSS keeps the theme consistent and easy to adjust without mixing layout and visual rules into component logic or markup.

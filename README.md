@@ -20,7 +20,7 @@ A planned mobile-first, offline-first PWA for recording and sharing a trusted gr
 - Amounts use integer minor units and every journal transaction balances.
 - Importing a same-group bundle always shows a preview before any write.
 - Core functionality works offline after the app is installed/loaded.
-- Visual direction: light warm notebook-paper background, subtle purple/blue rules, flat UI, readable non-cursive fonts.
+- Visual direction: light warm notebook-paper background, subtle purple/blue rules, flat UI, readable non-cursive fonts; styling lives in a dedicated CSS file.
 - Toolchain baseline: TypeScript `>7.0.0`, Vite `>8.0.0`, and Biome for formatting/linting (OXC is an allowed speed-oriented alternative).
 
 Implementation should begin only after the user asks for it.
