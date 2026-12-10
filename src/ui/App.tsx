@@ -5,9 +5,9 @@ import {
   validateGroupInput,
   validateMemberName,
 } from "../domain/groups";
-import { addMembers, createGroup, listGroups } from "../storage/groups";
+import type { GroupRepository } from "../storage/groups";
 
-export function App() {
+export function App({ repository }: { repository: GroupRepository }) {
   const [groups, setGroups] = useState<GroupSummary[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -19,7 +19,8 @@ export function App() {
 
   useEffect(() => {
     let cancelled = false;
-    listGroups()
+    repository
+      .listGroups()
       .then((savedGroups) => {
         if (!cancelled) {
           setGroups(savedGroups);
@@ -38,7 +39,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [repository]);
 
   async function handleCreateGroup(
     event: SubmitEvent & { currentTarget: HTMLFormElement },
@@ -60,8 +61,11 @@ export function App() {
 
     setCreateErrors([]);
     try {
-      const groupId = await createGroup(validation.value, newRecordFactories());
-      setGroups(await listGroups());
+      const groupId = await repository.createGroup(
+        validation.value,
+        newRecordFactories(),
+      );
+      setGroups(await repository.listGroups());
       setSelectedGroupId(groupId);
       form.reset();
     } catch (error) {
@@ -88,12 +92,12 @@ export function App() {
 
     setMemberErrors([]);
     try {
-      await addMembers(
+      await repository.addMembers(
         selectedGroup.id,
         [validation.value],
         newRecordFactories(),
       );
-      setGroups(await listGroups());
+      setGroups(await repository.listGroups());
       form.reset();
     } catch (error) {
       setSaveError(errorMessage(error, "Could not save this person."));

@@ -1,4 +1,5 @@
 import { render } from "preact";
+import { createGroupRepository } from "./storage/groups";
 import { App } from "./ui/App";
 import "./ui/styles.css";
 
@@ -8,4 +9,5 @@ if (!root) {
   throw new Error("App root element is missing.");
 }
 
-render(<App />, root);
+const repository = createGroupRepository(indexedDB);
+render(<App repository={repository} />, root);

@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import {
   createGroupRecords,
+  type GroupRecord,
+  projectGroups,
   validateGroupInput,
   validateMemberName,
 } from "../src/domain/groups";
@@ -55,6 +57,65 @@ test("validates a person's display name", () => {
     success: false,
     errors: ["Enter a person's name."],
   });
+});
+
+test("group projection is independent of record order", () => {
+  const records: GroupRecord[] = [
+    {
+      id: "record-group-b",
+      groupId: "group-b",
+      type: "group-created",
+      schemaVersion: 1,
+      recordedAt: "time-2",
+      name: "Beta group",
+      currency: "EUR",
+      minorUnitDigits: 2,
+    },
+    {
+      id: "record-member-z",
+      groupId: "group-a",
+      type: "member-added",
+      schemaVersion: 1,
+      recordedAt: "time-4",
+      member: { id: "member-z", name: "Zoe" },
+    },
+    {
+      id: "record-member-b",
+      groupId: "group-b",
+      type: "member-added",
+      schemaVersion: 1,
+      recordedAt: "time-3",
+      member: { id: "member-b", name: "Bo" },
+    },
+    {
+      id: "record-group-a",
+      groupId: "group-a",
+      type: "group-created",
+      schemaVersion: 1,
+      recordedAt: "time-1",
+      name: "Alpha group",
+      currency: "USD",
+      minorUnitDigits: 2,
+    },
+    {
+      id: "record-member-a",
+      groupId: "group-a",
+      type: "member-added",
+      schemaVersion: 1,
+      recordedAt: "time-5",
+      member: { id: "member-a", name: "Ari" },
+    },
+  ];
+  const expected = projectGroups(records);
+
+  expect(expected.map(({ name }) => name)).toEqual([
+    "Alpha group",
+    "Beta group",
+  ]);
+  expect(projectGroups([...records].reverse())).toEqual(expected);
+  expect(
+    projectGroups([records[2], records[4], records[0], records[3], records[1]]),
+  ).toEqual(expected);
 });
 
 test("group creation uses explicit ID and timestamp factories", () => {
