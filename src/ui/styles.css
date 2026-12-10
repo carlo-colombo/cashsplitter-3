@@ -73,6 +73,11 @@ body {
   border: 1px solid rgb(73 64 120 / 15%);
   border-radius: 1rem;
   background-color: rgb(252 250 243 / 96%);
+  transition: padding 180ms ease;
+}
+
+.welcome--compact {
+  padding-block: 0.75rem;
 }
 
 .eyebrow {
@@ -94,9 +99,24 @@ h1 {
 
 .welcome-copy {
   max-width: 42ch;
+  max-height: 6rem;
   margin: 1.25rem 0 0;
+  overflow: hidden;
   color: var(--muted-ink);
   font-size: 1.125rem;
+  opacity: 1;
+  transition:
+    max-height 180ms ease,
+    margin-top 180ms ease,
+    opacity 180ms ease,
+    visibility 0s linear 180ms;
+}
+
+.welcome--compact .welcome-copy {
+  max-height: 0;
+  margin-top: 0;
+  opacity: 0;
+  visibility: hidden;
 }
 
 .workspace {
@@ -277,6 +297,13 @@ h1 {
 .update-panel button:disabled {
   cursor: wait;
   opacity: 0.7;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .welcome,
+  .welcome-copy {
+    transition: none;
+  }
 }
 
 :focus-visible {

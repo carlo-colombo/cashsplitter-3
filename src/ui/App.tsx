@@ -16,7 +16,22 @@ export function App({ repository }: { repository: GroupRepository }) {
   const [saveError, setSaveError] = useState("");
   const [createErrors, setCreateErrors] = useState<string[]>([]);
   const [memberErrors, setMemberErrors] = useState<string[]>([]);
+  const [compactWelcome, setCompactWelcome] = useState(false);
   const selectedGroup = groups.find((group) => group.id === selectedGroupId);
+
+  useEffect(() => {
+    let wasCompact = false;
+    const updateWelcome = () => {
+      const isCompact = window.scrollY > 32;
+      if (isCompact !== wasCompact) {
+        wasCompact = isCompact;
+        setCompactWelcome(isCompact);
+      }
+    };
+    updateWelcome();
+    window.addEventListener("scroll", updateWelcome, { passive: true });
+    return () => window.removeEventListener("scroll", updateWelcome);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -111,7 +126,10 @@ export function App({ repository }: { repository: GroupRepository }) {
         <p class="wordmark">CashSplitter</p>
       </header>
       <main class="main-content">
-        <section class="welcome" aria-labelledby="welcome-title">
+        <section
+          class={`welcome${compactWelcome ? " welcome--compact" : ""}`}
+          aria-labelledby="welcome-title"
+        >
           <p class="eyebrow">PRIVATE · OFFLINE-FIRST</p>
           <h1 id="welcome-title">Shared expenses, clearly accounted for.</h1>
           <p class="welcome-copy">
