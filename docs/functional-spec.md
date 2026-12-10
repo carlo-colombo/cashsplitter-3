@@ -52,6 +52,7 @@ Validation rejects zero/negative totals, empty payers or beneficiaries, non-fini
 - User data remains in browser storage on that device unless the user exports it. Explain that browser storage can be cleared and that a shared export contains names and financial details.
 - Static runtime dependencies must be available offline; a CDN-only dependency is not acceptable for the core shell.
 - No analytics, payments, remote API, login, or background sync is in scope for the initial version.
+- Every user-visible product flow must have readable browser end-to-end tests, using Playwright, Cypress, or an equivalent browser automation tool. Tests should read like short user scenarios, not require knowledge of internal implementation details.
 
 ## 7. Mobile-first usability and accessibility
 
@@ -71,7 +72,8 @@ Validation rejects zero/negative totals, empty payers or beneficiaries, non-fini
 7. Reject malformed or conflicting import bundles before storage changes; verify canceling the preview also changes nothing.
 8. Create, add an expense, reload, and view balances with the browser offline after app assets have been cached.
 9. Run automated unit, integration, and browser tests in GitHub Actions; deploy to GitHub Pages only after the required checks pass.
-10. Exercise the primary flows at a phone-sized viewport and verify keyboard/accessibility behavior.
+10. Cover every user flow end-to-end in readable browser scenarios, including group/member management, each split method, corrections/settlements, share/export, import preview/confirm/cancel/conflict handling, and offline use.
+11. Exercise the primary flows at a phone-sized viewport and verify keyboard/accessibility behavior.
 
 ## 9. Explicitly out of scope initially
 

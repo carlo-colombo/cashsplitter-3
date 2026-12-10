@@ -118,18 +118,19 @@ Use `navigator.share({ files })` when file sharing is supported and the platform
 - **Domain unit tests:** split methods, rounding/remainder, multiple payers, group membership boundaries, debit/credit equality, zero-sum balances, reversals, duplicate IDs, and malformed events.
 - **Storage tests:** IndexedDB writes, transaction atomicity, database upgrades, append-only guarantees, and replay/projection reconstruction.
 - **Import/merge tests:** new group import, same-group additions, idempotent repeat import, identical duplicate records, conflicting IDs, invalid/unsupported bundles, and cancel/no-write behavior.
-- **Browser end-to-end tests:** group/member/expense flows, preview and confirm/cancel import, narrow viewport, reload persistence, offline after install, and GitHub Pages base path.
+- **Browser end-to-end tests:** use Playwright (recommended) or Cypress/an equivalent browser automation tool. Cover every user-visible flow: group and member management; each expense split method and multiple payers; settlements and corrections; export/share fallback; import preview, confirm, cancel, duplicates, and conflicts; reload persistence; offline use after install; narrow viewport; and GitHub Pages base path.
+- **Readable test design:** name tests as user scenarios, keep setup and actions explicit, and prefer accessible role/label/text locators over brittle CSS selectors. Keep helpers small and named for user actions; avoid hidden framework magic and implementation-detail assertions. Use isolated test data/browser storage so scenarios are repeatable.
 - **Accessibility checks:** keyboard navigation, labels, focus, validation feedback, and accessible import/share dialogs.
 
-Use the smallest test layer that catches a regression; keep ledger, import, and money invariants extensively unit-tested. A passing browser happy path alone is insufficient for financial correctness.
+Every primary flow should be understandable by reading the test without first reading application code. Use the smallest test layer that catches a regression; keep ledger, import, and money invariants extensively unit-tested. A passing browser happy path alone is insufficient for financial correctness.
 
 ## 8. CI and continuous delivery
 
 A GitHub Actions workflow should:
 
 1. Run on pull requests and pushes to `main`.
-2. Install the pinned toolchain/dependencies reproducibly.
-3. Run formatting/lint checks, all unit/integration tests, and a production build on every pull request.
+2. Install the pinned toolchain/dependencies reproducibly, including the selected browser-test runner and browser.
+3. Run formatting/lint checks, all unit/integration tests, readable end-to-end flows, and a production build on every pull request.
 4. Deploy the build artifact to GitHub Pages only from `main` and only after tests/build pass.
 5. Run a small post-deploy smoke check when practical; keep PR checks independent from deployment.
 

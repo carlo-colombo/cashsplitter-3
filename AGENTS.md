@@ -19,7 +19,7 @@ This repository is currently **documentation and planning only**. Do not create 
 
 1. Read the relevant docs and existing code before changing a feature.
 2. Keep changes small and focused; do not add options or abstractions without a product need.
-3. For implementation work, add tests with business logic first. Test money arithmetic, invariants, import/merge edge cases, offline behavior, and mobile interaction.
+3. For implementation work, add tests with business logic first. Test money arithmetic, invariants, import/merge edge cases, offline behavior, and mobile interaction. Cover every user flow with readable browser end-to-end scenarios (Playwright recommended; Cypress or an equivalent is acceptable) that are understandable without reading app internals.
 4. Run the relevant tests and build before committing. Do not claim checks passed unless they were run.
 5. Commit and push completed, coherent changes continuously as requested by the project owner. Check `git status` first; never include unrelated files or secrets.
 6. Do not modify the earlier CashSplitter repositories as part of this project unless explicitly asked.
