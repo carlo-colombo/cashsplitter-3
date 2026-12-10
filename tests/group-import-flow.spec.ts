@@ -63,7 +63,7 @@ test("always exposes the bundle picker and supports preview, cancel, and confirm
     page.getByRole("region", { name: "People" }).getByRole("listitem"),
   ).toHaveCount(2);
   await expect(
-    page.getByRole("region", { name: "Expense history" }),
+    page.getByRole("region", { name: "Ledger history" }),
   ).toContainText("Dinner");
 
   await page.getByRole("button", { name: "Back to groups" }).click();
@@ -73,7 +73,7 @@ test("always exposes the bundle picker and supports preview, cancel, and confirm
   await page.reload();
   await page.getByRole("button", { name: "Open Imported weekend" }).click();
   await expect(
-    page.getByRole("region", { name: "Expense history" }),
+    page.getByRole("region", { name: "Ledger history" }),
   ).toContainText("Dinner");
 });
 

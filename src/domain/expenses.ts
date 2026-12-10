@@ -34,6 +34,28 @@ export type ExpensePostedRecord = {
   postings: ExpensePosting[];
 };
 
+export type SettlementPostedRecord = {
+  id: string;
+  groupId: string;
+  type: "settlement-posted";
+  schemaVersion: 1;
+  recordedAt: string;
+  debtorId: string;
+  creditorId: string;
+  amount: number;
+  currency: string;
+  minorUnitDigits: number;
+  postings: ExpensePosting[];
+};
+
+export type LedgerRecord = ExpensePostedRecord | SettlementPostedRecord;
+
+export type SettlementInput = {
+  debtorId: string;
+  creditorId: string;
+  amount: string;
+};
+
 export type EqualExpenseInput = {
   description: string;
   amount: string;
@@ -326,8 +348,70 @@ function createExpenseRecord(
   return { success: true, value: record };
 }
 
+export function createSettlementRecord(
+  input: SettlementInput,
+  group: GroupSummary,
+  records: readonly LedgerRecord[],
+  factories: { createId: () => string; now: () => string },
+): Validation<SettlementPostedRecord> {
+  const errors: string[] = [];
+  const debtor = group.members.find(({ id }) => id === input.debtorId);
+  const creditor = group.members.find(({ id }) => id === input.creditorId);
+  if (!debtor) errors.push("Choose a debtor from this group.");
+  if (!creditor) errors.push("Choose a creditor from this group.");
+  if (input.debtorId === input.creditorId) {
+    errors.push("Choose two different people for the settlement.");
+  }
+
+  const amount = parseMinorUnits(input.amount, group.minorUnitDigits);
+  if (!amount.success) errors.push(...amount.errors);
+  if (errors.length > 0 || !debtor || !creditor || !amount.success) {
+    return { success: false, errors };
+  }
+
+  const balances = projectExpenseBalances(records, group.id, group.members);
+  if (!balances.success) return balances;
+  const outstanding = balances.value.find(
+    ({ memberId }) => memberId === debtor.id,
+  )?.balance;
+  if (outstanding === undefined || outstanding >= 0) {
+    return {
+      success: false,
+      errors: ["The selected debtor has no outstanding balance."],
+    };
+  }
+  if (amount.value > -outstanding) {
+    return {
+      success: false,
+      errors: [
+        "The settlement cannot exceed the debtor's outstanding balance.",
+      ],
+    };
+  }
+
+  return {
+    success: true,
+    value: {
+      id: factories.createId(),
+      groupId: group.id,
+      type: "settlement-posted",
+      schemaVersion: 1,
+      recordedAt: factories.now(),
+      debtorId: debtor.id,
+      creditorId: creditor.id,
+      amount: amount.value,
+      currency: group.currency,
+      minorUnitDigits: group.minorUnitDigits,
+      postings: [
+        { memberId: creditor.id, side: "debit", amount: amount.value },
+        { memberId: debtor.id, side: "credit", amount: amount.value },
+      ],
+    },
+  };
+}
+
 export function projectExpenseBalances(
-  records: readonly ExpensePostedRecord[],
+  records: readonly LedgerRecord[],
   groupId: string,
   members: readonly GroupMember[],
 ): Validation<ExpenseBalance[]> {
@@ -343,11 +427,19 @@ export function projectExpenseBalances(
   const errors: string[] = [];
   for (const record of records) {
     if (
-      record.type !== "expense-posted" ||
+      (record.type !== "expense-posted" &&
+        record.type !== "settlement-posted") ||
       record.schemaVersion !== 1 ||
       record.groupId !== groupId
     ) {
-      errors.push("Expense history contains a record outside this group.");
+      errors.push("Ledger history contains a record outside this group.");
+      continue;
+    }
+    if (
+      record.type === "settlement-posted" &&
+      !isBalancedSettlementRecord(record)
+    ) {
+      errors.push("Ledger history contains an invalid settlement.");
       continue;
     }
 
@@ -432,6 +524,29 @@ export function formatMinorUnits(
       return part.value;
     })
     .join("");
+}
+
+function isBalancedSettlementRecord(record: SettlementPostedRecord): boolean {
+  return (
+    Number.isSafeInteger(record.amount) &&
+    record.amount > 0 &&
+    Boolean(record.debtorId.trim()) &&
+    Boolean(record.creditorId.trim()) &&
+    record.debtorId !== record.creditorId &&
+    record.postings.length === 2 &&
+    record.postings.some(
+      (posting) =>
+        posting.memberId === record.creditorId &&
+        posting.side === "debit" &&
+        posting.amount === record.amount,
+    ) &&
+    record.postings.some(
+      (posting) =>
+        posting.memberId === record.debtorId &&
+        posting.side === "credit" &&
+        posting.amount === record.amount,
+    )
+  );
 }
 
 function isExpenseDate(date: string): boolean {

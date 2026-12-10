@@ -5,6 +5,8 @@ import {
   formatMinorUnits,
   type RatioExpenseInput,
   type SelectedEqualExpenseInput,
+  type SettlementInput,
+  type SettlementPostedRecord,
 } from "../domain/expenses";
 import type {
   GroupInput,
@@ -28,6 +30,7 @@ import {
   previewGroupImportCommand,
 } from "./group-import";
 import { addMemberCommand, createGroupCommand } from "./groups";
+import { postSettlementCommand } from "./settlements";
 
 type JsonSchema = Record<string, unknown>;
 type ToolAnnotations = {
@@ -438,6 +441,48 @@ function createWebMcpTools(dependencies: WebMcpDependencies): Tool[] {
   });
 
   register({
+    name: "record_settlement",
+    title: "Record a settlement",
+    description:
+      "Record a group-scoped repayment after showing the debtor, creditor, amount, and outstanding balance for confirmation.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        groupId: { type: "string", minLength: 1 },
+        debtorId: { type: "string", minLength: 1 },
+        creditorId: { type: "string", minLength: 1 },
+        amount: { type: "string", pattern: "^[0-9]+([.][0-9]+)?$" },
+      },
+      required: ["groupId", "debtorId", "creditorId", "amount"],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["posted", "cancelled"] },
+        recordId: { type: "string" },
+      },
+      required: ["status"],
+      additionalProperties: false,
+    },
+    annotations: { consequentialHint: true },
+    execute: async (input) => {
+      const { groupId, ...settlement } = parseSettlementInput(input);
+      const result = await postSettlementCommand(
+        dependencies.repository,
+        groupId,
+        settlement,
+        dependencies.factories(),
+        (record, group) =>
+          dependencies.confirm(settlementConfirmation(record, group)),
+      );
+      if (!result.success) throw new Error(result.errors.join(" "));
+      if ("cancelled" in result) return { status: "cancelled" };
+      return { status: "posted", recordId: result.value };
+    },
+  });
+
+  register({
     name: "preview_group_import",
     title: "Preview a group import",
     description:
@@ -679,6 +724,25 @@ function parseSelectedExpenseInput(
   return { ...expense, beneficiaryIds: input.beneficiaryIds };
 }
 
+function parseSettlementInput(
+  input: Record<string, unknown>,
+): SettlementInput & { groupId: string } {
+  if (
+    typeof input.groupId !== "string" ||
+    typeof input.debtorId !== "string" ||
+    typeof input.creditorId !== "string" ||
+    typeof input.amount !== "string"
+  ) {
+    throw new Error("Provide a group, debtor, creditor, and amount.");
+  }
+  return {
+    groupId: input.groupId,
+    debtorId: input.debtorId,
+    creditorId: input.creditorId,
+    amount: input.amount,
+  };
+}
+
 function parseRatioExpenseInput(
   input: Record<string, unknown>,
 ): RatioExpenseInput & { groupId: string } {
@@ -699,6 +763,14 @@ function isRatioInput(value: unknown): value is ExpenseRatio {
     "weight" in value &&
     typeof value.weight === "number"
   );
+}
+
+function settlementConfirmation(
+  record: SettlementPostedRecord,
+  group: GroupSummary,
+): string {
+  const names = new Map(group.members.map(({ id, name }) => [id, name]));
+  return `Record ${names.get(record.debtorId)} paying ${names.get(record.creditorId)} ${formatMinorUnits(record.amount, record.minorUnitDigits, record.currency)} from the outstanding group balance?`;
 }
 
 function expenseConfirmation(

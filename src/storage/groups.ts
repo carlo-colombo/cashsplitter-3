@@ -1,4 +1,10 @@
-import { type ExpensePostedRecord, splitByRatio } from "../domain/expenses";
+import {
+  type ExpensePostedRecord,
+  type LedgerRecord,
+  projectExpenseBalances,
+  type SettlementPostedRecord,
+  splitByRatio,
+} from "../domain/expenses";
 import {
   createGroupRecords,
   createMemberRecords,
@@ -15,18 +21,20 @@ const databaseName = "cashsplitter";
 const databaseVersion = 2;
 const recordStoreName = "records";
 
-type StoredRecord = GroupRecord | ExpensePostedRecord;
+type StoredRecord = GroupRecord | LedgerRecord;
 
 export type GroupRepository = {
   listGroups: () => Promise<GroupSummary[]>;
   listGroupRecords: (groupId: string) => Promise<GroupRecord[]>;
   listExpenses: (groupId: string) => Promise<ExpensePostedRecord[]>;
+  listLedgerRecords: (groupId: string) => Promise<LedgerRecord[]>;
   checkGroupImport: (
     groupId: string,
     records: readonly StoredRecord[],
   ) => Promise<void>;
   importGroupRecords: (records: readonly StoredRecord[]) => Promise<void>;
   postExpense: (record: ExpensePostedRecord) => Promise<void>;
+  postSettlement: (record: SettlementPostedRecord) => Promise<void>;
   createGroup: (
     details: GroupDetails,
     factories: RecordFactories,
@@ -69,6 +77,35 @@ function assertGroupImportAvailable(
       "A record ID in this bundle is already used on this device.",
     );
   }
+}
+
+function hasBalancedSettlement(record: SettlementPostedRecord): boolean {
+  return (
+    Boolean(record.id.trim()) &&
+    Boolean(record.groupId.trim()) &&
+    record.type === "settlement-posted" &&
+    record.schemaVersion === 1 &&
+    Number.isFinite(Date.parse(record.recordedAt)) &&
+    Number.isSafeInteger(record.amount) &&
+    record.amount > 0 &&
+    record.debtorId.trim() !== "" &&
+    record.creditorId.trim() !== "" &&
+    record.debtorId !== record.creditorId &&
+    Array.isArray(record.postings) &&
+    record.postings.length === 2 &&
+    record.postings.some(
+      (posting) =>
+        posting?.memberId === record.creditorId &&
+        posting.side === "debit" &&
+        posting.amount === record.amount,
+    ) &&
+    record.postings.some(
+      (posting) =>
+        posting?.memberId === record.debtorId &&
+        posting.side === "credit" &&
+        posting.amount === record.amount,
+    )
+  );
 }
 
 function hasBalancedExpense(record: ExpensePostedRecord): boolean {
@@ -192,6 +229,17 @@ export function createGroupRepository(
       records.filter(
         (record): record is ExpensePostedRecord =>
           record.type === "expense-posted" && record.groupId === groupId,
+      ),
+    );
+  }
+
+  function listLedgerRecords(groupId: string): Promise<LedgerRecord[]> {
+    return readRecords().then((records) =>
+      records.filter(
+        (record): record is LedgerRecord =>
+          (record.type === "expense-posted" ||
+            record.type === "settlement-posted") &&
+          record.groupId === groupId,
       ),
     );
   }
@@ -332,6 +380,117 @@ export function createGroupRepository(
     });
   }
 
+  async function postSettlement(record: SettlementPostedRecord): Promise<void> {
+    const database = await openDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(recordStoreName, "readwrite");
+      const store = transaction.objectStore(recordStoreName);
+      const existingRecords = store.getAll();
+      let abortReason: Error | undefined;
+
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () =>
+        reject(
+          abortReason ??
+            transaction.error ??
+            new Error("Could not save this settlement."),
+        );
+      transaction.onerror = () =>
+        reject(
+          abortReason ??
+            transaction.error ??
+            new Error("Could not save this settlement."),
+        );
+
+      existingRecords.onsuccess = () => {
+        const records = existingRecords.result as StoredRecord[];
+        const group = records.find(
+          (candidate): candidate is GroupCreatedRecord =>
+            candidate.type === "group-created" &&
+            candidate.groupId === record.groupId,
+        );
+        const groupMembers = records
+          .filter(
+            (candidate): candidate is MemberAddedRecord =>
+              candidate.type === "member-added" &&
+              candidate.groupId === record.groupId,
+          )
+          .map(({ member }) => member);
+        const memberIds = new Set(groupMembers.map(({ id }) => id));
+
+        if (
+          !group ||
+          group.currency !== record.currency ||
+          group.minorUnitDigits !== record.minorUnitDigits
+        ) {
+          abortReason = new Error(
+            "Choose a saved group with matching currency precision.",
+          );
+          transaction.abort();
+          return;
+        }
+        if (!hasBalancedSettlement(record)) {
+          abortReason = new Error(
+            "Settlement postings must balance and match the event.",
+          );
+          transaction.abort();
+          return;
+        }
+        if (
+          !memberIds.has(record.debtorId) ||
+          !memberIds.has(record.creditorId)
+        ) {
+          abortReason = new Error(
+            "Settlement people must belong to this group.",
+          );
+          transaction.abort();
+          return;
+        }
+
+        const history = records.filter(
+          (candidate): candidate is LedgerRecord =>
+            (candidate.type === "expense-posted" ||
+              candidate.type === "settlement-posted") &&
+            candidate.groupId === record.groupId,
+        );
+        const balances = projectExpenseBalances(
+          history,
+          record.groupId,
+          groupMembers,
+        );
+        if (!balances.success) {
+          abortReason = new Error(balances.errors.join(" "));
+          transaction.abort();
+          return;
+        }
+        const debtorBalance = balances.value.find(
+          ({ memberId }) => memberId === record.debtorId,
+        )?.balance;
+        if (debtorBalance === undefined || debtorBalance >= 0) {
+          abortReason = new Error(
+            "The selected debtor has no outstanding balance.",
+          );
+          transaction.abort();
+          return;
+        }
+        if (record.amount > -debtorBalance) {
+          abortReason = new Error(
+            "The settlement cannot exceed the debtor's outstanding balance.",
+          );
+          transaction.abort();
+          return;
+        }
+        store.add(record);
+      };
+      existingRecords.onerror = () => {
+        abortReason =
+          existingRecords.error ??
+          new Error("Could not validate this settlement.");
+        transaction.abort();
+      };
+    });
+  }
+
   async function createGroup(
     details: GroupDetails,
     factories: RecordFactories,
@@ -454,9 +613,11 @@ export function createGroupRepository(
     listGroups,
     listGroupRecords,
     listExpenses,
+    listLedgerRecords,
     checkGroupImport,
     importGroupRecords,
     postExpense,
+    postSettlement,
     createGroup,
     addMembers,
   };

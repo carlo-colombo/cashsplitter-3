@@ -1,5 +1,7 @@
 import {
   type ExpensePostedRecord,
+  type LedgerRecord,
+  type SettlementPostedRecord,
   splitByRatio,
   splitEqual,
 } from "../domain/expenses";
@@ -11,7 +13,7 @@ import type {
   Validation,
 } from "../domain/groups";
 
-export type GroupBundleRecord = GroupRecord | ExpensePostedRecord;
+export type GroupBundleRecord = GroupRecord | LedgerRecord;
 
 export type GroupBundle = {
   format: "cashsplitter.group";
@@ -137,6 +139,14 @@ export function validateGroupBundle(value: unknown): Validation<GroupBundle> {
         "The bundle contains an expense with invalid group references or ledger amounts.",
       );
     }
+    if (
+      record.type === "settlement-posted" &&
+      !isValidSettlement(record, group, memberIds)
+    ) {
+      return invalid(
+        "The bundle contains a settlement with invalid group references or ledger amounts.",
+      );
+    }
   }
 
   return { success: true, value: value as unknown as GroupBundle };
@@ -146,7 +156,8 @@ function isGroupBundleRecord(value: unknown): value is GroupBundleRecord {
   return (
     isGroupCreatedRecord(value) ||
     isMemberAddedRecord(value) ||
-    isExpensePostedRecord(value)
+    isExpensePostedRecord(value) ||
+    isSettlementPostedRecord(value)
   );
 }
 
@@ -212,6 +223,28 @@ function isExpensePostedRecord(value: unknown): value is ExpensePostedRecord {
   );
 }
 
+function isSettlementPostedRecord(
+  value: unknown,
+): value is SettlementPostedRecord {
+  return (
+    hasRecordMetadata(value, "settlement-posted") &&
+    isNonEmptyString(value.debtorId) &&
+    isNonEmptyString(value.creditorId) &&
+    Number.isSafeInteger(value.amount) &&
+    isValidCurrency(value.currency) &&
+    isMinorUnitDigits(value.minorUnitDigits) &&
+    Array.isArray(value.postings) &&
+    value.postings.every(
+      (posting) =>
+        isObject(posting) &&
+        isNonEmptyString(posting.memberId) &&
+        (posting.side === "debit" || posting.side === "credit") &&
+        Number.isSafeInteger(posting.amount) &&
+        (posting.amount as number) > 0,
+    )
+  );
+}
+
 function hasRecordMetadata(value: unknown, type: string): value is JsonObject {
   return (
     isObject(value) &&
@@ -220,6 +253,34 @@ function hasRecordMetadata(value: unknown, type: string): value is JsonObject {
     value.type === type &&
     value.schemaVersion === 1 &&
     isTimestamp(value.recordedAt)
+  );
+}
+
+function isValidSettlement(
+  record: SettlementPostedRecord,
+  group: JsonObject,
+  memberIds: ReadonlySet<string>,
+): boolean {
+  return (
+    record.amount > 0 &&
+    record.currency === group.currency &&
+    record.minorUnitDigits === group.minorUnitDigits &&
+    record.debtorId !== record.creditorId &&
+    memberIds.has(record.debtorId) &&
+    memberIds.has(record.creditorId) &&
+    record.postings.length === 2 &&
+    record.postings.some(
+      ({ memberId, side, amount }) =>
+        memberId === record.creditorId &&
+        side === "debit" &&
+        amount === record.amount,
+    ) &&
+    record.postings.some(
+      ({ memberId, side, amount }) =>
+        memberId === record.debtorId &&
+        side === "credit" &&
+        amount === record.amount,
+    )
   );
 }
 

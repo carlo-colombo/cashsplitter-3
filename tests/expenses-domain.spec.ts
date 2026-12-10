@@ -3,6 +3,7 @@ import {
   createEqualExpenseRecord,
   createRatioExpenseRecord,
   createSelectedEqualExpenseRecord,
+  createSettlementRecord,
   formatMinorUnits,
   parseMinorUnits,
   projectExpenseBalances,
@@ -362,6 +363,135 @@ test("splits the selected group members and rejects empty, duplicate, or foreign
     success: false,
     errors: [expect.stringContaining("this group")],
   });
+});
+
+test("posts partial and full settlements without changing expense events", () => {
+  const expense = createEqualExpenseRecord(
+    {
+      description: "Dinner",
+      amount: "10.00",
+      date: "2026-03-22",
+      payerId: "member-b",
+    },
+    group,
+    { createId: () => "expense-1", now: () => "2026-03-22T12:00:00.000Z" },
+  );
+  expect(expense.success).toBe(true);
+  if (!expense.success) return;
+
+  const firstSettlement = createSettlementRecord(
+    { debtorId: "member-a", creditorId: "member-b", amount: "1.25" },
+    group,
+    [expense.value],
+    { createId: () => "settlement-1", now: () => "2026-03-22T13:00:00.000Z" },
+  );
+  expect(firstSettlement).toMatchObject({
+    success: true,
+    value: {
+      id: "settlement-1",
+      type: "settlement-posted",
+      debtorId: "member-a",
+      creditorId: "member-b",
+      amount: 125,
+      postings: [
+        { memberId: "member-b", side: "debit", amount: 125 },
+        { memberId: "member-a", side: "credit", amount: 125 },
+      ],
+    },
+  });
+  if (!firstSettlement.success) return;
+  expect(
+    projectExpenseBalances(
+      [expense.value, firstSettlement.value],
+      group.id,
+      group.members,
+    ),
+  ).toMatchObject({
+    success: true,
+    value: [
+      { memberId: "member-a", balance: -209 },
+      { memberId: "member-b", balance: 542 },
+      { memberId: "member-c", balance: -333 },
+    ],
+  });
+
+  const secondSettlement = createSettlementRecord(
+    { debtorId: "member-a", creditorId: "member-b", amount: "2.09" },
+    group,
+    [expense.value, firstSettlement.value],
+    { createId: () => "settlement-2", now: () => "2026-03-22T14:00:00.000Z" },
+  );
+  expect(secondSettlement.success).toBe(true);
+  if (!secondSettlement.success) return;
+  expect(
+    projectExpenseBalances(
+      [expense.value, firstSettlement.value, secondSettlement.value],
+      group.id,
+      group.members,
+    ),
+  ).toMatchObject({
+    success: true,
+    value: [
+      { memberId: "member-a", balance: 0 },
+      { memberId: "member-b", balance: 333 },
+      { memberId: "member-c", balance: -333 },
+    ],
+  });
+  expect(expense.value.total).toBe(1000);
+  expect(expense.value.postings).toHaveLength(4);
+
+  expect(
+    createSettlementRecord(
+      { debtorId: "member-c", creditorId: "member-b", amount: "3.34" },
+      group,
+      [expense.value, firstSettlement.value],
+      { createId: () => "unused", now: () => "unused" },
+    ),
+  ).toMatchObject({
+    success: false,
+    errors: [expect.stringContaining("cannot exceed")],
+  });
+  expect(
+    createSettlementRecord(
+      { debtorId: "member-a", creditorId: "member-a", amount: "1.00" },
+      group,
+      [expense.value],
+      { createId: () => "unused", now: () => "unused" },
+    ),
+  ).toMatchObject({
+    success: false,
+    errors: [expect.stringContaining("different people")],
+  });
+  expect(
+    createSettlementRecord(
+      { debtorId: "outside-group", creditorId: "member-b", amount: "1.00" },
+      group,
+      [expense.value],
+      { createId: () => "unused", now: () => "unused" },
+    ),
+  ).toMatchObject({
+    success: false,
+    errors: [expect.stringContaining("debtor from this group")],
+  });
+  expect(
+    createSettlementRecord(
+      { debtorId: "member-b", creditorId: "member-a", amount: "1.00" },
+      group,
+      [expense.value],
+      { createId: () => "unused", now: () => "unused" },
+    ),
+  ).toMatchObject({
+    success: false,
+    errors: [expect.stringContaining("no outstanding balance")],
+  });
+  expect(
+    createSettlementRecord(
+      { debtorId: "member-a", creditorId: "member-b", amount: "0.001" },
+      group,
+      [expense.value],
+      { createId: () => "unused", now: () => "unused" },
+    ).success,
+  ).toBe(false);
 });
 
 test("projects credits minus debits and preserves the group zero-sum invariant", () => {

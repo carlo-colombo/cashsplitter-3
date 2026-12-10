@@ -1,4 +1,8 @@
-import { type ExpensePostedRecord, formatMinorUnits } from "../domain/expenses";
+import {
+  type ExpensePostedRecord,
+  formatMinorUnits,
+  type SettlementPostedRecord,
+} from "../domain/expenses";
 import type { Validation } from "../domain/groups";
 import type { GroupBundle, GroupBundleRecord } from "../share/group-bundle";
 import { decodeGroupBundle } from "../share/group-bundle";
@@ -65,6 +69,7 @@ function makePreview(bundle: GroupBundle): GroupImportPreview {
   const members = bundle.records
     .filter((record) => record.type === "member-added")
     .map(({ member }) => member);
+  const names = new Map(members.map(({ id, name }) => [id, name]));
   return {
     groupId: bundle.groupId,
     groupName: bundle.group.name,
@@ -73,7 +78,7 @@ function makePreview(bundle: GroupBundle): GroupImportPreview {
     records: bundle.records.map((record) => ({
       id: record.id,
       type: record.type,
-      summary: summarizeRecord(record, bundle.group.minorUnitDigits),
+      summary: summarizeRecord(record, bundle.group.minorUnitDigits, names),
     })),
   };
 }
@@ -81,11 +86,22 @@ function makePreview(bundle: GroupBundle): GroupImportPreview {
 function summarizeRecord(
   record: GroupBundleRecord,
   minorUnitDigits: number,
+  names: ReadonlyMap<string, string>,
 ): string {
   if (record.type === "group-created") return "Group created";
   if (record.type === "member-added")
     return `Person added: ${record.member.name}`;
+  if (record.type === "settlement-posted")
+    return summarizeSettlement(record, minorUnitDigits, names);
   return summarizeExpense(record, minorUnitDigits);
+}
+
+function summarizeSettlement(
+  record: SettlementPostedRecord,
+  minorUnitDigits: number,
+  names: ReadonlyMap<string, string>,
+): string {
+  return `${names.get(record.debtorId)} paid ${names.get(record.creditorId)} · ${formatMinorUnits(record.amount, minorUnitDigits, record.currency)}`;
 }
 
 function summarizeExpense(

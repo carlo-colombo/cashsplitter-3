@@ -25,7 +25,7 @@ test("previews and posts an equal split for only selected group members", async 
   expect(previewLines.join(" ")).not.toContain("Casey");
 
   await page.getByRole("button", { name: "Post expense" }).click();
-  const history = page.getByRole("region", { name: "Expense history" });
+  const history = page.getByRole("region", { name: "Ledger history" });
   const postedExpense = history.getByRole("listitem");
   await expect(postedExpense).toContainText("Dinner");
   await expect(postedExpense).toContainText("Alex");

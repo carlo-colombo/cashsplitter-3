@@ -6,7 +6,7 @@ import {
 } from "../src/application/group-import";
 import {
   createEqualExpenseRecord,
-  type ExpensePostedRecord,
+  createSettlementRecord,
 } from "../src/domain/expenses";
 import type { GroupRecord, GroupSummary } from "../src/domain/groups";
 import {
@@ -38,6 +38,10 @@ test("previews an untrusted bundle without writes, then imports stable IDs on co
         {
           id: "remote-expense-event",
           summary: "Dinner · 2026-03-21 · €12.34",
+        },
+        {
+          id: "remote-settlement-event",
+          summary: "Sam paid Alex · €1.00",
         },
       ],
     },
@@ -71,6 +75,9 @@ test("previews an untrusted bundle without writes, then imports stable IDs on co
   expect(
     (await repository.listExpenses("remote-group")).map(({ id }) => id),
   ).toEqual(["remote-expense-event"]);
+  expect(
+    (await repository.listLedgerRecords("remote-group")).map(({ id }) => id),
+  ).toEqual(["remote-expense-event", "remote-settlement-event"]);
 });
 
 test("rejects imports when orphaned local records already use the group ID", async () => {
@@ -214,18 +221,30 @@ function bundleSource(groupId = "remote-group"): string {
     },
   );
   if (!expense.success) throw new Error(expense.errors.join(" "));
+  const settlement = createSettlementRecord(
+    {
+      debtorId: "remote-member-2",
+      creditorId: "remote-member-1",
+      amount: "1.00",
+    },
+    group,
+    [expense.value],
+    {
+      createId: () => "remote-settlement-event",
+      now: () => "2026-03-22T01:00:00.000Z",
+    },
+  );
+  if (!settlement.success) throw new Error(settlement.errors.join(" "));
   const bundle = createGroupBundle(
     group,
-    [...groupRecords, expense.value],
+    [...groupRecords, expense.value, settlement.value],
     "2026-03-22T12:00:00.000Z",
   );
   if (!bundle.success) throw new Error(bundle.errors.join(" "));
   return serializeGroupBundle(bundle.value);
 }
 
-function decodeSourceRecords(
-  source: string,
-): (GroupRecord | ExpensePostedRecord)[] {
+function decodeSourceRecords(source: string): GroupBundleRecord[] {
   const decoded = JSON.parse(source) as { records: GroupBundleRecord[] };
   return decoded.records;
 }

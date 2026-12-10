@@ -4,7 +4,11 @@ import {
   type ModelContextRegistrar,
   registerWebMcpTools,
 } from "../src/application/webmcp";
-import type { ExpensePostedRecord } from "../src/domain/expenses";
+import {
+  createEqualExpenseRecord,
+  type ExpensePostedRecord,
+  type SettlementPostedRecord,
+} from "../src/domain/expenses";
 import type {
   GroupDetails,
   GroupRecord,
@@ -55,7 +59,7 @@ test("registers scoped schemas and safety hints through the injected registrar",
   expect(settled).toBe(false);
   finishRegistration();
   expect(await registration).toBe(true);
-  expect(await readiness[0]).toHaveLength(12);
+  expect(await readiness[0]).toHaveLength(13);
   expect(registrations.map(({ tool }) => tool.name)).toEqual([
     "list_groups",
     "create_group",
@@ -63,6 +67,7 @@ test("registers scoped schemas and safety hints through the injected registrar",
     "post_equal_expense",
     "post_selected_equal_split",
     "post_ratio_split",
+    "record_settlement",
     "preview_group_import",
     "confirm_group_import",
     "export_group_bundle",
@@ -98,6 +103,9 @@ test("registers scoped schemas and safety hints through the injected registrar",
     consequentialHint: true,
   });
   expect(tools.get("post_ratio_split")?.annotations).toEqual({
+    consequentialHint: true,
+  });
+  expect(tools.get("record_settlement")?.annotations).toEqual({
     consequentialHint: true,
   });
   expect(tools.get("preview_group_import")?.annotations).toEqual({
@@ -177,6 +185,13 @@ test("registers scoped schemas and safety hints through the injected registrar",
       },
     },
     required: ["groupId", "description", "amount", "date", "payerId", "ratios"],
+    additionalProperties: false,
+  });
+  expect(tools.get("record_settlement")?.inputSchema).toMatchObject({
+    properties: {
+      amount: { type: "string", pattern: "^[0-9]+([.][0-9]+)?$" },
+    },
+    required: ["groupId", "debtorId", "creditorId", "amount"],
     additionalProperties: false,
   });
   expect(tools.get("export_group_bundle")?.inputSchema).toMatchObject({
@@ -376,6 +391,28 @@ test("validates inputs, enforces group IDs, and cancels writes without changing 
       { signal: new AbortController().signal },
     ),
   ).rejects.toThrow("positive whole-number ratios");
+  await expect(
+    tools.get("record_settlement")?.execute(
+      {
+        groupId: "group-1",
+        debtorId: "member-1",
+        creditorId: "member-1",
+        amount: "1.00",
+      },
+      { signal: new AbortController().signal },
+    ),
+  ).rejects.toThrow("two different people");
+  await expect(
+    tools.get("record_settlement")?.execute(
+      {
+        groupId: "outside-group",
+        debtorId: "member-1",
+        creditorId: "member-2",
+        amount: "1.00",
+      },
+      { signal: new AbortController().signal },
+    ),
+  ).rejects.toThrow("Choose a saved group");
   expect(setup.groups).toEqual(before);
   expect(setup.expenses).toEqual([]);
   expect(setup.writes).toEqual([]);
@@ -387,6 +424,59 @@ test("validates inputs, enforces group IDs, and cancels writes without changing 
       ?.execute({}, { signal: new AbortController().signal }),
   ).resolves.toEqual({ status: "cancelled" });
   expect(setup.updateCalls).toEqual([]);
+});
+
+test("requires visible confirmation before posting a settlement tool write", async () => {
+  const setup = makeDependencies();
+  const group = setup.groups[0];
+  group.members.push({ id: "member-2", name: "Sam" });
+  const expense = createEqualExpenseRecord(
+    {
+      description: "Dinner",
+      amount: "10.00",
+      date: "2026-03-22",
+      payerId: "member-1",
+    },
+    group,
+    { createId: () => "seed-expense", now: () => "2026-03-22T00:00:00.000Z" },
+  );
+  expect(expense.success).toBe(true);
+  if (!expense.success) return;
+  setup.expenses.push(expense.value);
+  setup.confirmAnswers.push(false);
+  const registrar = collectTools();
+  await registerWebMcpTools(registrar.registrar, setup.dependencies);
+
+  await expect(
+    registrar.tools.get("record_settlement")?.execute(
+      {
+        groupId: group.id,
+        debtorId: "member-2",
+        creditorId: "member-1",
+        amount: "5.01",
+      },
+      { signal: new AbortController().signal },
+    ),
+  ).rejects.toThrow("cannot exceed the debtor's outstanding balance");
+  expect(setup.confirmations).toEqual([]);
+  expect(setup.settlements).toEqual([]);
+  await expect(
+    registrar.tools.get("record_settlement")?.execute(
+      {
+        groupId: group.id,
+        debtorId: "member-2",
+        creditorId: "member-1",
+        amount: "1.00",
+      },
+      { signal: new AbortController().signal },
+    ),
+  ).resolves.toEqual({ status: "cancelled" });
+  expect(setup.confirmations).toEqual([
+    "Record Sam paying Alex €1.00 from the outstanding group balance?",
+  ]);
+  expect(setup.settlements).toEqual([]);
+  expect(setup.writes).toEqual([]);
+  expect(setup.expenses).toEqual([expense.value]);
 });
 
 test("previews imports without writes and requires confirmation before importing", async () => {
@@ -568,6 +658,7 @@ test("returns minimal group data and routes accepted operations through shared c
 test("uses the IndexedDB repository for validated, group-scoped tools", async () => {
   const repository = createGroupRepository(new IDBFactory());
   const registrar = collectTools();
+  const confirmations: string[] = [];
   let id = 0;
   await registerWebMcpTools(registrar.registrar, {
     repository,
@@ -575,7 +666,10 @@ test("uses the IndexedDB repository for validated, group-scoped tools", async ()
       createId: () => `record-${id++}`,
       now: () => "2026-03-22T00:00:00.000Z",
     }),
-    confirm: () => true,
+    confirm: (message) => {
+      confirmations.push(message);
+      return true;
+    },
     navigateHome: () => undefined,
     updateActions: () => null,
   });
@@ -660,6 +754,21 @@ test("uses the IndexedDB repository for validated, group-scoped tools", async ()
     memberId: savedGroup.members[2].id,
     amount: expect.any(Number),
   });
+  const immutableExpenses = structuredClone(postedExpenses);
+  const settlement = await invoke("record_settlement", {
+    groupId: savedGroup.id,
+    debtorId: selectedIds[1],
+    creditorId: selectedIds[0],
+    amount: "1.00",
+  });
+  expect(settlement).toMatchObject({ status: "posted" });
+  expect(confirmations.at(-1)).toContain(
+    `paying ${savedGroup.members[0].name} €1.00`,
+  );
+  expect(await repository.listExpenses(savedGroup.id)).toEqual(
+    immutableExpenses,
+  );
+  expect(await repository.listLedgerRecords(savedGroup.id)).toHaveLength(4);
   await expect(repository.listGroups()).resolves.toMatchObject([
     {
       id: "record-0",
@@ -694,6 +803,22 @@ test("keeps the manual group flow usable when document.modelContext is absent", 
   await expect(
     page.getByRole("region", { name: "People" }).getByRole("listitem"),
   ).toHaveCount(2);
+
+  await page.getByLabel("Description").fill("Dinner");
+  await page.getByLabel("Amount (EUR)").fill("10.00");
+  await page.getByLabel("Paid by").selectOption({ label: "Alex" });
+  await page.getByRole("button", { name: "Post expense" }).click();
+  await page.getByLabel("Debtor").selectOption({
+    label: "Sam owes €5.00",
+  });
+  await page.getByLabel("Creditor").selectOption({ label: "Alex" });
+  await page.getByLabel("Settlement amount (EUR)").fill("1.00");
+  await page.getByRole("button", { name: "Post settlement" }).click();
+  await expect(
+    page
+      .getByRole("region", { name: "Ledger history" })
+      .getByText("Sam paid Alex €1.00"),
+  ).toBeVisible();
 });
 
 test("smoke-tests tool registration when the browser supports WebMCP", async ({
@@ -733,6 +858,7 @@ test("smoke-tests tool registration when the browser supports WebMCP", async ({
         "post_equal_expense",
         "post_selected_equal_split",
         "post_ratio_split",
+        "record_settlement",
         "preview_group_import",
         "confirm_group_import",
         "export_group_bundle",
@@ -788,6 +914,7 @@ function makeDependencies() {
   ];
   const writes: string[] = [];
   const expenses: ExpensePostedRecord[] = [];
+  const settlements: SettlementPostedRecord[] = [];
   const groupRecords: GroupRecord[] = [
     {
       id: "group-created-1",
@@ -837,12 +964,18 @@ function makeDependencies() {
       structuredClone(
         expenses.filter((expense) => expense.groupId === groupId),
       ),
+    listLedgerRecords: async (groupId) =>
+      structuredClone(
+        [...expenses, ...settlements].filter(
+          (record) => record.groupId === groupId,
+        ),
+      ),
     checkGroupImport: async (groupId, records) => {
       if (groups.some((group) => group.id === groupId)) {
         throw new Error("A group with this ID already exists on this device.");
       }
       const existingIds = new Set(
-        [...groupRecords, ...expenses].map(({ id }) => id),
+        [...groupRecords, ...expenses, ...settlements].map(({ id }) => id),
       );
       if (records.some((record) => record.groupId !== groupId)) {
         throw new Error("Every imported record must belong to its group.");
@@ -870,7 +1003,14 @@ function makeDependencies() {
       });
       groupRecords.push(
         ...records.filter(
-          (record): record is GroupRecord => record.type !== "expense-posted",
+          (record): record is GroupRecord =>
+            record.type === "group-created" || record.type === "member-added",
+        ),
+      );
+      settlements.push(
+        ...records.filter(
+          (record): record is SettlementPostedRecord =>
+            record.type === "settlement-posted",
         ),
       );
       expenses.push(
@@ -884,6 +1024,10 @@ function makeDependencies() {
     postExpense: async (record) => {
       expenses.push(structuredClone(record));
       writes.push(`expense:${record.groupId}`);
+    },
+    postSettlement: async (record) => {
+      settlements.push(structuredClone(record));
+      writes.push(`settlement:${record.groupId}`);
     },
     createGroup: async (details: GroupDetails) => {
       const id = `group-${nextGroup++}`;
@@ -914,6 +1058,7 @@ function makeDependencies() {
     groups,
     writes,
     expenses,
+    settlements,
     confirmations,
     confirmAnswers,
     updateActions,

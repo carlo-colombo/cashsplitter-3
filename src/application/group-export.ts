@@ -15,9 +15,13 @@ export async function exportGroupBundleCommand(
     return { success: false, errors: ["Choose a saved group."] };
   }
 
-  const [groupRecords, expenses] = await Promise.all([
+  const [groupRecords, ledgerRecords] = await Promise.all([
     repository.listGroupRecords(groupId),
-    repository.listExpenses(groupId),
+    repository.listLedgerRecords(groupId),
   ]);
-  return createGroupBundle(group, [...groupRecords, ...expenses], exportedAt);
+  return createGroupBundle(
+    group,
+    [...groupRecords, ...ledgerRecords],
+    exportedAt,
+  );
 }

@@ -3,9 +3,10 @@ import {
   postRatioSplitCommand,
   postSelectedEqualSplitCommand,
 } from "../application/expenses";
+import { postSettlementCommand } from "../application/settlements";
 import {
-  type ExpensePostedRecord,
   formatMinorUnits,
+  type LedgerRecord,
   parseMinorUnits,
   projectExpenseBalances,
   splitByRatio,
@@ -16,12 +17,12 @@ import type { GroupRepository } from "../storage/groups";
 
 export function ExpensePanel({
   group,
-  expenses,
+  ledgerRecords,
   repository,
   onPosted,
 }: {
   group: GroupSummary;
-  expenses: readonly ExpensePostedRecord[];
+  ledgerRecords: readonly LedgerRecord[];
   repository: GroupRepository;
   onPosted: () => Promise<void>;
 }) {
@@ -32,6 +33,12 @@ export function ExpensePanel({
   const [errors, setErrors] = useState<string[]>([]);
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [debtorId, setDebtorId] = useState("");
+  const [creditorId, setCreditorId] = useState("");
+  const [settlementAmount, setSettlementAmount] = useState("");
+  const [settlementErrors, setSettlementErrors] = useState<string[]>([]);
+  const [settlementSaveError, setSettlementSaveError] = useState("");
+  const [settlementSaving, setSettlementSaving] = useState(false);
   const names = new Map(group.members.map(({ id, name }) => [id, name]));
   const parsedAmount = amount.trim()
     ? parseMinorUnits(amount, group.minorUnitDigits)
@@ -56,7 +63,27 @@ export function ExpensePanel({
       ratioWeights[memberId] ?? "1",
     ]),
   );
-  const balances = projectExpenseBalances(expenses, group.id, group.members);
+  const balances = projectExpenseBalances(
+    ledgerRecords,
+    group.id,
+    group.members,
+  );
+  const owingDebtors = balances.success
+    ? balances.value.filter(({ balance }) => balance < 0)
+    : [];
+  const selectedDebtorId = owingDebtors.some(
+    ({ memberId }) => memberId === debtorId,
+  )
+    ? debtorId
+    : (owingDebtors[0]?.memberId ?? "");
+  const eligibleCreditors = group.members.filter(
+    ({ id }) => id !== selectedDebtorId,
+  );
+  const selectedCreditorId = eligibleCreditors.some(
+    ({ id }) => id === creditorId,
+  )
+    ? creditorId
+    : (eligibleCreditors[0]?.id ?? "");
 
   async function handleSubmit(
     event: SubmitEvent & { currentTarget: HTMLFormElement },
@@ -113,6 +140,41 @@ export function ExpensePanel({
     }
   }
 
+  async function handleSettlementSubmit(
+    event: SubmitEvent & { currentTarget: HTMLFormElement },
+  ) {
+    event.preventDefault();
+    setSettlementErrors([]);
+    setSettlementSaveError("");
+    const formData = new FormData(event.currentTarget);
+    setSettlementSaving(true);
+    try {
+      const result = await postSettlementCommand(
+        repository,
+        group.id,
+        {
+          debtorId: String(formData.get("debtorId") ?? ""),
+          creditorId: String(formData.get("creditorId") ?? ""),
+          amount: String(formData.get("settlementAmount") ?? ""),
+        },
+        newRecordFactories(),
+      );
+      if (!result.success) {
+        setSettlementErrors(result.errors);
+        return;
+      }
+      if ("cancelled" in result) return;
+      await onPosted();
+      setSettlementAmount("");
+    } catch (error) {
+      setSettlementSaveError(
+        errorMessage(error, "Could not save this settlement."),
+      );
+    } finally {
+      setSettlementSaving(false);
+    }
+  }
+
   function updateRatioWeight(memberId: string, weight: string) {
     setRatioWeights((current) => ({ ...current, [memberId]: weight }));
   }
@@ -127,9 +189,9 @@ export function ExpensePanel({
     });
   }
 
-  const sortedExpenses = [...expenses].sort(
+  const sortedRecords = [...ledgerRecords].sort(
     (left, right) =>
-      (left.date < right.date ? 1 : left.date > right.date ? -1 : 0) ||
+      right.recordedAt.localeCompare(left.recordedAt) ||
       (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
   );
 
@@ -307,34 +369,124 @@ export function ExpensePanel({
         )}
       </section>
 
-      <section aria-labelledby="expense-history-title">
-        <h3 id="expense-history-title">Expense history</h3>
-        {sortedExpenses.length === 0 ? (
-          <p class="empty-state">No expenses recorded yet.</p>
+      <section aria-labelledby="settlement-title">
+        <h3 id="settlement-title">Record a settlement</h3>
+        {owingDebtors.length === 0 ? (
+          <p class="empty-state">No outstanding balances to settle.</p>
+        ) : (
+          <form class="group-form" onSubmit={handleSettlementSubmit}>
+            <label for="settlement-debtor">Debtor</label>
+            <select
+              id="settlement-debtor"
+              name="debtorId"
+              value={selectedDebtorId}
+              required
+              onChange={(event) => setDebtorId(event.currentTarget.value)}
+            >
+              {owingDebtors.map(({ memberId, balance }) => (
+                <option key={memberId} value={memberId}>
+                  {names.get(memberId)} owes{" "}
+                  {formatMinorUnits(
+                    -balance,
+                    group.minorUnitDigits,
+                    group.currency,
+                  )}
+                </option>
+              ))}
+            </select>
+            <label for="settlement-creditor">Creditor</label>
+            <select
+              id="settlement-creditor"
+              name="creditorId"
+              value={selectedCreditorId}
+              required
+              onChange={(event) => setCreditorId(event.currentTarget.value)}
+            >
+              {eligibleCreditors.map((member) => (
+                <option key={member.id} value={member.id}>
+                  {member.name}
+                </option>
+              ))}
+            </select>
+            <label for="settlement-amount">
+              Settlement amount ({group.currency})
+            </label>
+            <input
+              id="settlement-amount"
+              name="settlementAmount"
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              maxLength={24}
+              value={settlementAmount}
+              required
+              onInput={(event) =>
+                setSettlementAmount(event.currentTarget.value)
+              }
+            />
+            <p class="form-help">
+              Enter an amount with up to {group.minorUnitDigits} decimal places.
+            </p>
+            <button
+              type="submit"
+              disabled={settlementSaving || eligibleCreditors.length === 0}
+            >
+              {settlementSaving ? "Saving…" : "Post settlement"}
+            </button>
+            <ValidationMessages messages={settlementErrors} />
+            {settlementSaveError && (
+              <p class="error-message" role="alert">
+                {settlementSaveError}
+              </p>
+            )}
+          </form>
+        )}
+      </section>
+
+      <section aria-labelledby="ledger-history-title">
+        <h3 id="ledger-history-title">Ledger history</h3>
+        {sortedRecords.length === 0 ? (
+          <p class="empty-state">No ledger history yet.</p>
         ) : (
           <ul class="expense-history">
-            {sortedExpenses.map((expense) => (
-              <li key={expense.id}>
-                <strong>{expense.description}</strong>
-                <span>
-                  {formatMinorUnits(
-                    expense.total,
-                    expense.minorUnitDigits,
-                    expense.currency,
-                  )}{" "}
-                  · {expense.date} · Paid by {names.get(expense.payer.memberId)}
-                </span>
-                <span>
-                  Shares:{" "}
-                  {expense.allocations
-                    .map(
-                      ({ memberId, amount: share }) =>
-                        `${names.get(memberId)} ${formatMinorUnits(share, expense.minorUnitDigits, expense.currency)}`,
-                    )
-                    .join(", ")}
-                </span>
-              </li>
-            ))}
+            {sortedRecords.map((record) =>
+              record.type === "expense-posted" ? (
+                <li key={record.id}>
+                  <strong>{record.description}</strong>
+                  <span>
+                    {formatMinorUnits(
+                      record.total,
+                      record.minorUnitDigits,
+                      record.currency,
+                    )}{" "}
+                    · {record.date} · Paid by {names.get(record.payer.memberId)}
+                  </span>
+                  <span>
+                    Shares:{" "}
+                    {record.allocations
+                      .map(
+                        ({ memberId, amount: share }) =>
+                          `${names.get(memberId)} ${formatMinorUnits(share, record.minorUnitDigits, record.currency)}`,
+                      )
+                      .join(", ")}
+                  </span>
+                </li>
+              ) : (
+                <li key={record.id}>
+                  <strong>Settlement</strong>
+                  <span>
+                    {names.get(record.debtorId)} paid{" "}
+                    {names.get(record.creditorId)}{" "}
+                    {formatMinorUnits(
+                      record.amount,
+                      record.minorUnitDigits,
+                      record.currency,
+                    )}{" "}
+                    · {record.recordedAt.slice(0, 10)}
+                  </span>
+                </li>
+              ),
+            )}
           </ul>
         )}
       </section>

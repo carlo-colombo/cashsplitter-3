@@ -28,7 +28,7 @@ test("previews and posts a 2:1:1 ratio expense with balanced group balances", as
   expect(shares.join(" ")).toContain("Casey (1 parts): $2.50");
 
   await page.getByRole("button", { name: "Post expense" }).click();
-  const history = page.getByRole("region", { name: "Expense history" });
+  const history = page.getByRole("region", { name: "Ledger history" });
   const postedExpense = history.getByRole("listitem");
   await expect(postedExpense).toContainText("Shared dinner");
   await expect(postedExpense).toContainText("Paid by Alex");

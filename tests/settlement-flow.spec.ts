@@ -1,0 +1,54 @@
+import { expect, test } from "@playwright/test";
+
+test("posts partial and full repayments without changing expense history", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await page.getByLabel("Group name").fill("Settlement weekend");
+  await page.getByLabel("Currency code (ISO 4217)").fill("USD");
+  await page.getByLabel("People, one name per line").fill("Alex\nBlair");
+  await page.getByRole("button", { name: "Create group" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Settlement weekend" }),
+  ).toBeVisible();
+
+  await page.getByLabel("Description").fill("Dinner");
+  await page.getByLabel("Amount (USD)").fill("10.00");
+  await page.getByLabel("Paid by").selectOption({ label: "Alex" });
+  await page.getByRole("button", { name: "Post expense" }).click();
+
+  const balances = page.getByRole("region", { name: "Balances" });
+  await expect(balances.getByText("Alex is owed $5.00")).toBeVisible();
+  await expect(balances.getByText("Blair owes $5.00")).toBeVisible();
+
+  await page.getByLabel("Debtor").selectOption({
+    label: "Blair owes $5.00",
+  });
+  await page.getByLabel("Creditor").selectOption({ label: "Alex" });
+  await page.getByLabel("Settlement amount (USD)").fill("2.00");
+  await page.getByRole("button", { name: "Post settlement" }).click();
+  await expect(balances.getByText("Alex is owed $3.00")).toBeVisible();
+  await expect(balances.getByText("Blair owes $3.00")).toBeVisible();
+
+  const history = page.getByRole("region", { name: "Ledger history" });
+  await expect(history.getByRole("listitem")).toHaveCount(2);
+  await expect(history.getByText("Blair paid Alex $2.00")).toBeVisible();
+  await expect(history.getByText("Dinner")).toBeVisible();
+  await expect(history.getByText("Alex $5.00, Blair $5.00")).toBeVisible();
+
+  await page.getByLabel("Settlement amount (USD)").fill("3.01");
+  await page.getByRole("button", { name: "Post settlement" }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "The settlement cannot exceed the debtor's outstanding balance.",
+  );
+  await expect(history.getByRole("listitem")).toHaveCount(2);
+  await expect(balances.getByText("Blair owes $3.00")).toBeVisible();
+
+  await page.getByLabel("Settlement amount (USD)").fill("3.00");
+  await page.getByRole("button", { name: "Post settlement" }).click();
+  await expect(balances.getByText("Alex is settled")).toBeVisible();
+  await expect(balances.getByText("Blair is settled")).toBeVisible();
+  await expect(history.getByRole("listitem")).toHaveCount(3);
+  await expect(history.getByText("Dinner")).toBeVisible();
+  await expect(history.getByText("Blair paid Alex $3.00")).toBeVisible();
+});

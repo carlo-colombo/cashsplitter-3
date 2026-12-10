@@ -10,7 +10,7 @@ import {
   type ModelContextRegistrar,
   registerWebMcpTools,
 } from "../application/webmcp";
-import type { ExpensePostedRecord } from "../domain/expenses";
+import type { LedgerRecord } from "../domain/expenses";
 import type { GroupSummary, RecordFactories } from "../domain/groups";
 import type { UpdateToolActions } from "../pwa/update-actions";
 import { serializeGroupBundle } from "../share/group-bundle";
@@ -27,10 +27,8 @@ export function App({
 }) {
   const [groups, setGroups] = useState<GroupSummary[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
-  const [expenseRecords, setExpenseRecords] = useState<ExpensePostedRecord[]>(
-    [],
-  );
-  const [expenseGroupId, setExpenseGroupId] = useState<string | null>(null);
+  const [ledgerRecords, setLedgerRecords] = useState<LedgerRecord[]>([]);
+  const [ledgerGroupId, setLedgerGroupId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [saveError, setSaveError] = useState("");
@@ -62,22 +60,22 @@ export function App({
 
   useEffect(() => {
     if (!selectedGroupId) {
-      setExpenseRecords([]);
-      setExpenseGroupId(null);
+      setLedgerRecords([]);
+      setLedgerGroupId(null);
       return;
     }
     let cancelled = false;
     repository
-      .listExpenses(selectedGroupId)
-      .then((savedExpenses) => {
+      .listLedgerRecords(selectedGroupId)
+      .then((savedRecords) => {
         if (!cancelled) {
-          setExpenseRecords(savedExpenses);
-          setExpenseGroupId(selectedGroupId);
+          setLedgerRecords(savedRecords);
+          setLedgerGroupId(selectedGroupId);
         }
       })
       .catch((error: unknown) => {
         if (!cancelled) {
-          setSaveError(errorMessage(error, "Could not load expenses."));
+          setSaveError(errorMessage(error, "Could not load ledger history."));
         }
       });
     return () => {
@@ -374,16 +372,16 @@ export function App({
               <ExpensePanel
                 key={selectedGroup.id}
                 group={selectedGroup}
-                expenses={
-                  expenseGroupId === selectedGroup.id ? expenseRecords : []
+                ledgerRecords={
+                  ledgerGroupId === selectedGroup.id ? ledgerRecords : []
                 }
                 repository={repository}
                 onPosted={async () => {
-                  const savedExpenses = await repository.listExpenses(
+                  const savedRecords = await repository.listLedgerRecords(
                     selectedGroup.id,
                   );
-                  setExpenseRecords(savedExpenses);
-                  setExpenseGroupId(selectedGroup.id);
+                  setLedgerRecords(savedRecords);
+                  setLedgerGroupId(selectedGroup.id);
                 }}
               />
             </>

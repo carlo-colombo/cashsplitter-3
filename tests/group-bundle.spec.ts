@@ -5,7 +5,8 @@ import {
   createEqualExpenseRecord,
   createRatioExpenseRecord,
   createSelectedEqualExpenseRecord,
-  type ExpensePostedRecord,
+  createSettlementRecord,
+  type LedgerRecord,
 } from "../src/domain/expenses";
 import type { GroupRecord, GroupSummary } from "../src/domain/groups";
 import {
@@ -121,6 +122,21 @@ test("rejects unsupported, cross-group, duplicate, and unbalanced bundle data", 
     ],
   });
 
+  const invalidSettlement = structuredClone(source) as typeof source & {
+    records: Array<Record<string, unknown>>;
+  };
+  const settlement = invalidSettlement.records.find(
+    (record) => record.type === "settlement-posted",
+  );
+  if (!settlement) throw new Error("Settlement fixture is missing.");
+  settlement.amount = 501;
+  expect(decodeGroupBundle(JSON.stringify(invalidSettlement))).toMatchObject({
+    success: false,
+    errors: [
+      "The bundle contains a settlement with invalid group references or ledger amounts.",
+    ],
+  });
+
   const outsideMember = structuredClone(source) as typeof source & {
     records: Array<Record<string, unknown>>;
   };
@@ -201,9 +217,24 @@ test("exports an IndexedDB group's exact records and expenses for a round trip",
   if (!ratioExpense.success) return;
   await repository.postExpense(ratioExpense.value);
 
+  const history = await repository.listLedgerRecords(groupId);
+  const settlement = createSettlementRecord(
+    {
+      debtorId: group.members[1].id,
+      creditorId: group.members[0].id,
+      amount: "1.00",
+    },
+    group,
+    history,
+    factories,
+  );
+  expect(settlement.success).toBe(true);
+  if (!settlement.success) return;
+  await repository.postSettlement(settlement.value);
+
   const expectedRecords = [
     ...(await repository.listGroupRecords(groupId)),
-    ...(await repository.listExpenses(groupId)),
+    ...(await repository.listLedgerRecords(groupId)),
   ];
   const exported = await exportGroupBundleCommand(
     repository,
@@ -257,7 +288,7 @@ test("exports an IndexedDB group's exact records and expenses for a round trip",
 
 function fixture(): {
   group: GroupSummary;
-  records: (GroupRecord | ExpensePostedRecord)[];
+  records: (GroupRecord | LedgerRecord)[];
 } {
   const group: GroupSummary = {
     id: "group-1",
@@ -300,5 +331,15 @@ function fixture(): {
     { createId: () => "expense-1", now: () => "2026-03-22T00:00:00.000Z" },
   );
   if (!expense.success) throw new Error(expense.errors.join(" "));
-  return { group, records: [...groupRecords, expense.value] };
+  const settlement = createSettlementRecord(
+    { debtorId: "member-2", creditorId: "member-1", amount: "2.00" },
+    group,
+    [expense.value],
+    { createId: () => "settlement-1", now: () => "2026-03-22T01:00:00.000Z" },
+  );
+  if (!settlement.success) throw new Error(settlement.errors.join(" "));
+  return {
+    group,
+    records: [...groupRecords, expense.value, settlement.value],
+  };
 }
