@@ -771,11 +771,7 @@ function importBundleSource(): string {
       member: group.members[0],
     },
   ];
-  const bundle = createGroupBundle(
-    group,
-    records,
-    "2026-03-22T12:00:00.000Z",
-  );
+  const bundle = createGroupBundle(group, records, "2026-03-22T12:00:00.000Z");
   if (!bundle.success) throw new Error(bundle.errors.join(" "));
   return serializeGroupBundle(bundle.value);
 }

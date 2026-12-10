@@ -114,7 +114,9 @@ test("rejects imports when orphaned local records already use the group ID", asy
     repository.importGroupRecords(decodeSourceRecords(bundleSource())),
   ).rejects.toThrow("A group with this ID already exists on this device.");
   await expect(repository.listGroups()).resolves.toEqual([]);
-  await expect(repository.listGroupRecords("remote-group")).resolves.toMatchObject([
+  await expect(
+    repository.listGroupRecords("remote-group"),
+  ).resolves.toMatchObject([
     { id: "orphan-member-record", member: { name: "Orphan" } },
   ]);
   await expect(repository.listExpenses("remote-group")).resolves.toEqual([]);
