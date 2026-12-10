@@ -14,6 +14,7 @@ This repository is currently **documentation and planning only**. Do not create 
 - A preview is mandatory before merging an imported bundle into an existing group. Preview must not modify storage.
 - No account system or server-side trust is assumed. Exported group files contain private names and financial data; hashes detect accidental mismatch, not malicious tampering or authorship.
 - Mobile-first, accessible operation and useful core behavior without a network connection are requirements, not later polish.
+- The PWA must be installable on supported Android browsers and accept CashSplitter bundle files from the Android share sheet through a Web Share Target; always retain an in-app file-picker fallback.
 
 ## Working agreements
 

@@ -4,7 +4,7 @@
 
 ## 1. Design goals
 
-Keep the deployable app static and local-first, reuse the useful TypeScript/domain separation from the original CashSplitter, and avoid the large all-in-one service-worker runtime explored in later prototypes. The domain layer should be testable without a browser. The service worker should provide app-shell caching, not act as an API server or accounting engine.
+Keep the deployable app static and local-first, reuse the useful TypeScript/domain separation from the original CashSplitter, and avoid the large all-in-one service-worker runtime explored in later prototypes. The domain layer should be testable without a browser. The service worker should provide app-shell caching and a narrow Android share-target ingress bridge, not act as an API server or accounting engine.
 
 ## 2. Proposed architecture
 
@@ -17,7 +17,7 @@ Group-scoped domain functions ─── pure split, validation, journal, merge l
        ▼                              └── unit tests / invariant tests
 IndexedDB repository (append-only records + schema version)
        │
-Service worker (static shell/assets only; versioned cache)
+Service worker (versioned shell cache + share-target file ingress)
        │
 Static GitHub Pages deployment
 ```
@@ -85,6 +85,7 @@ Make allocation a pure domain function. Inputs are integer minor units, stable m
 - Use explicit database schema versions and tested migrations. If projections are added for performance, they are disposable/rebuildable from the immutable log.
 - Cache only the static shell and locally bundled runtime dependencies in a versioned service-worker cache. Do not put mutable financial data in Cache Storage.
 - Make first-load network requirements explicit. Test initial install, then offline reload and core actions. Avoid CDN dependencies for essential UI or logic.
+- Provide an installable PWA manifest with app names, 192px/512px icons (including a maskable icon), standalone display, and `start_url`/`scope` under `/cashsplitter-3/`. Serve over HTTPS. Verify install behavior in a supported Android browser; installation UX and eligibility vary by browser/version.
 - Use hash routes or another GitHub Pages-safe route strategy; configure the correct `/cashsplitter-3/` base path in manifest, service-worker registration, and assets.
 
 ## 6. Portable share format and merge
@@ -111,14 +112,33 @@ Import flow:
 3. Display counts and relevant conflict details without changing IndexedDB.
 4. On explicit confirmation, append the validated additions in one IndexedDB transaction. Cancel or any validation failure leaves storage unchanged.
 
-Use `navigator.share({ files })` when file sharing is supported and the platform accepts the file; feature-detect the API and `canShare`. Otherwise offer a downloaded bundle. Import uses a file input. Do not put sensitive expense data into a public URL. Imported files are untrusted: escaping at UI boundaries and strict validation are mandatory.
+Use `navigator.share({ files })` when file sharing is supported and the platform accepts the file; feature-detect the API and `canShare`. Otherwise offer a downloaded bundle. Import uses a file input on every platform.
+
+For supported Android browsers, declare a Web Share Target in the web app manifest for CashSplitter JSON bundle files. For example:
+
+```json
+{
+  "share_target": {
+    "action": "/cashsplitter-3/share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [{ "name": "files", "accept": ["application/json", ".json"] }]
+    }
+  }
+}
+```
+
+Keep the action inside the deployed app scope and adjust it with the Pages base path. GitHub Pages cannot process a dynamic POST itself, so the active service worker must intercept this one target request before it reaches the static host, persist the received file as a pending import in IndexedDB, then open the app's import-preview route. The page performs normal bundle validation and preview; the service worker must not apply ledger changes. Keep the pending file until the user confirms or cancels, then remove it; never put file contents in a URL. This is a narrow ingress exception to the shell-cache-only worker design. Verify this flow on an installed Android browser because share-target behavior and support vary by browser/version. The in-app picker remains the fallback.
+
+Do not put sensitive expense data into a public URL. Imported files are untrusted: escaping at UI boundaries and strict validation are mandatory.
 
 ## 7. Test strategy
 
 - **Domain unit tests:** split methods, rounding/remainder, multiple payers, group membership boundaries, debit/credit equality, zero-sum balances, reversals, duplicate IDs, and malformed events.
 - **Storage tests:** IndexedDB writes, transaction atomicity, database upgrades, append-only guarantees, and replay/projection reconstruction.
 - **Import/merge tests:** new group import, same-group additions, idempotent repeat import, identical duplicate records, conflicting IDs, invalid/unsupported bundles, and cancel/no-write behavior.
-- **Browser end-to-end tests:** use Playwright (recommended) or Cypress/an equivalent browser automation tool. Cover every user-visible flow: group and member management; each expense split method and multiple payers; settlements and corrections; export/share fallback; import preview, confirm, cancel, duplicates, and conflicts; reload persistence; offline use after install; narrow viewport; and GitHub Pages base path.
+- **Browser end-to-end tests:** use Playwright (recommended) or Cypress/an equivalent browser automation tool. Cover every user-visible flow: group and member management; each expense split method and multiple payers; settlements and corrections; export/share fallback; import preview, confirm, cancel, duplicates, and conflicts; Android share-target POST ingress; reload persistence; offline use after install; narrow viewport; and GitHub Pages base path. Add an installed-PWA smoke test on a supported Android browser/device for manifest installation and receiving a bundle from the system share sheet; browser automation alone may not reproduce OS-level integration.
 - **Readable test design:** name tests as user scenarios, keep setup and actions explicit, and prefer accessible role/label/text locators over brittle CSS selectors. Keep helpers small and named for user actions; avoid hidden framework magic and implementation-detail assertions. Use isolated test data/browser storage so scenarios are repeatable.
 - **Accessibility checks:** keyboard navigation, labels, focus, validation feedback, and accessible import/share dialogs.
 
