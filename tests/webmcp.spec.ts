@@ -12,20 +12,41 @@ import { createGroupRepository } from "../src/storage/groups";
 type RegisteredTool = Parameters<ModelContextRegistrar["registerTool"]>[0];
 type RegistrationOptions = Parameters<ModelContextRegistrar["registerTool"]>[1];
 
-test("registers scoped schemas and safety hints through the injected registrar", () => {
+test("registers scoped schemas and safety hints through the injected registrar", async () => {
   const registrations: Array<{
     tool: RegisteredTool;
     options: RegistrationOptions;
   }> = [];
+  let finishRegistration!: () => void;
+  const registrationGate = new Promise<void>((resolve) => {
+    finishRegistration = resolve;
+  });
   const registrar: ModelContextRegistrar = {
-    registerTool: (tool, options) => registrations.push({ tool, options }),
+    registerTool: async (tool, options) => {
+      await registrationGate;
+      registrations.push({ tool, options });
+    },
   };
+  const readiness: Promise<unknown>[] = [];
   const signal = new AbortController().signal;
   const dependencies = makeDependencies();
+  registrar.waitForToolsUntil = (toolsReady) => readiness.push(toolsReady);
 
-  expect(
-    registerWebMcpTools(registrar, dependencies.dependencies, signal),
-  ).toBe(true);
+  const registration = registerWebMcpTools(
+    registrar,
+    dependencies.dependencies,
+    signal,
+  );
+  expect(readiness).toHaveLength(1);
+  let settled = false;
+  void registration.then(() => {
+    settled = true;
+  });
+  await Promise.resolve();
+  expect(settled).toBe(false);
+  finishRegistration();
+  expect(await registration).toBe(true);
+  expect(await readiness[0]).toHaveLength(6);
   expect(registrations.map(({ tool }) => tool.name)).toEqual([
     "list_groups",
     "create_group",
@@ -70,16 +91,31 @@ test("registers scoped schemas and safety hints through the injected registrar",
   });
 });
 
-test("leaves WebMCP optional when the API is unavailable", () => {
+test("leaves WebMCP optional when the API is unavailable", async () => {
   const dependencies = makeDependencies();
-  expect(registerWebMcpTools(undefined, dependencies.dependencies)).toBe(false);
+  expect(await registerWebMcpTools(undefined, dependencies.dependencies)).toBe(
+    false,
+  );
+});
+
+test("catches asynchronous registration failures without rejecting", async () => {
+  const dependencies = makeDependencies();
+  const registrar: ModelContextRegistrar = {
+    registerTool: async () => {
+      throw new Error("WebMCP registration failed");
+    },
+  };
+
+  await expect(
+    registerWebMcpTools(registrar, dependencies.dependencies),
+  ).resolves.toBe(false);
 });
 
 test("validates inputs, enforces group IDs, and cancels writes without changing storage", async () => {
   const setup = makeDependencies();
   setup.confirmAnswers.push(false, false, false);
   const registrar = collectTools();
-  registerWebMcpTools(registrar.registrar, setup.dependencies);
+  await registerWebMcpTools(registrar.registrar, setup.dependencies);
   const tools = registrar.tools;
   const before = structuredClone(setup.groups);
 
@@ -142,7 +178,7 @@ test("returns minimal group data and routes accepted operations through shared c
   setup.confirmAnswers.push(true, true, true);
   setup.updateActions.ready = true;
   const registrar = collectTools();
-  registerWebMcpTools(registrar.registrar, setup.dependencies);
+  await registerWebMcpTools(registrar.registrar, setup.dependencies);
   const invoke = async (name: string, input: Record<string, unknown> = {}) =>
     registrar.tools.get(name)?.execute(input, {
       signal: new AbortController().signal,
@@ -191,7 +227,7 @@ test("uses the IndexedDB repository for validated, group-scoped tools", async ()
   const repository = createGroupRepository(new IDBFactory());
   const registrar = collectTools();
   let id = 0;
-  registerWebMcpTools(registrar.registrar, {
+  await registerWebMcpTools(registrar.registrar, {
     repository,
     factories: () => ({
       createId: () => `record-${id++}`,
@@ -376,7 +412,9 @@ function makeDependencies() {
 function collectTools() {
   const tools = new Map<string, RegisteredTool>();
   const registrar: ModelContextRegistrar = {
-    registerTool: (tool) => tools.set(tool.name, tool),
+    registerTool: async (tool) => {
+      tools.set(tool.name, tool);
+    },
   };
   return { tools, registrar };
 }

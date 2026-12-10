@@ -29,7 +29,8 @@ export type ModelContextRegistrar = {
   registerTool: (
     tool: Tool,
     options?: { exposedTo?: string[]; signal?: AbortSignal },
-  ) => void;
+  ) => Promise<void>;
+  waitForToolsUntil?: (toolsReady: Promise<unknown>) => void;
 };
 
 type WebMcpDependencies = {
@@ -71,16 +72,30 @@ const addMemberOutput = {
   additionalProperties: false,
 };
 
-export function registerWebMcpTools(
+export async function registerWebMcpTools(
   modelContext: ModelContextRegistrar | null | undefined,
   dependencies: WebMcpDependencies,
   signal?: AbortSignal,
-): boolean {
-  if (!modelContext || typeof modelContext.registerTool !== "function") {
+): Promise<boolean> {
+  if (!modelContext) return false;
+  try {
+    if (typeof modelContext.registerTool !== "function") return false;
+    const registering = Promise.all(
+      createWebMcpTools(dependencies).map((tool) =>
+        modelContext.registerTool(tool, { signal }),
+      ),
+    );
+    modelContext.waitForToolsUntil?.(registering);
+    await registering;
+    return true;
+  } catch {
     return false;
   }
+}
 
-  const register = (tool: Tool) => modelContext.registerTool(tool, { signal });
+function createWebMcpTools(dependencies: WebMcpDependencies): Tool[] {
+  const tools: Tool[] = [];
+  const register = (tool: Tool) => tools.push(tool);
 
   register({
     name: "list_groups",
@@ -278,7 +293,7 @@ export function registerWebMcpTools(
     },
   });
 
-  return true;
+  return tools;
 }
 
 declare global {

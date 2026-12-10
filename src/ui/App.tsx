@@ -68,7 +68,7 @@ export function App({
   useEffect(() => {
     if (!modelContext) return;
     const controller = new AbortController();
-    registerWebMcpTools(
+    void registerWebMcpTools(
       modelContext,
       {
         repository,
