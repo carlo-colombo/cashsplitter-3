@@ -25,6 +25,7 @@ test("posts partial and full repayments without changing expense history", async
     label: "Blair owes $5.00",
   });
   await page.getByLabel("Creditor").selectOption({ label: "Alex" });
+  await expect(page.getByLabel("Settlement amount (USD)")).toHaveValue("5.00");
   await page.getByLabel("Settlement amount (USD)").fill("2.00");
   await page.getByRole("button", { name: "Post settlement" }).click();
   await expect(balances.getByText("Alex is owed $3.00")).toBeVisible();

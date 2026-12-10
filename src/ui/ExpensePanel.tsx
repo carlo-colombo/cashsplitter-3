@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import {
   postCustomSplitCommand,
   postExpenseCorrectionCommand,
@@ -26,6 +26,7 @@ import type {
   Validation,
 } from "../domain/groups";
 import type { GroupRepository } from "../storage/groups";
+import { ConfirmPanel } from "./ConfirmPanel";
 
 export function ExpensePanel({
   group,
@@ -59,10 +60,10 @@ export function ExpensePanel({
   const [settlementSaveError, setSettlementSaveError] = useState("");
   const [settlementSaving, setSettlementSaving] = useState(false);
   const [correctionExpenseId, setCorrectionExpenseId] = useState("");
-  const [replacementAmount, setReplacementAmount] = useState("");
   const [correctionErrors, setCorrectionErrors] = useState<string[]>([]);
   const [correctionSaveError, setCorrectionSaveError] = useState("");
   const [correctionSaving, setCorrectionSaving] = useState(false);
+  const [correctionConfirm, setCorrectionConfirm] = useState(false);
   const names = new Map(group.members.map(({ id, name }) => [id, name]));
   const activeMembers = group.members.filter(({ archived }) => !archived);
   const parsedAmount = amount.trim()
@@ -116,16 +117,6 @@ export function ExpensePanel({
   const selectedCorrectionExpense =
     correctableExpenses.find(({ id }) => id === correctionExpenseId) ??
     correctableExpenses[0];
-  const parsedReplacementAmount = replacementAmount.trim()
-    ? parseMinorUnits(replacementAmount, group.minorUnitDigits)
-    : null;
-  const replacementPreview =
-    selectedCorrectionExpense && parsedReplacementAmount?.success
-      ? splitEqual(
-          parsedReplacementAmount.value,
-          selectedCorrectionExpense.allocations.map(({ memberId }) => memberId),
-        )
-      : null;
   const owingDebtors = balances.success
     ? balances.value.filter(({ balance }) => balance < 0)
     : [];
@@ -148,6 +139,24 @@ export function ExpensePanel({
   )
     ? creditorId
     : (eligibleCreditors[0]?.id ?? "");
+  const debtorBalance = balances.success
+    ? (balances.value.find(({ memberId }) => memberId === selectedDebtorId)
+        ?.balance ?? 0)
+    : 0;
+  const creditorBalance = balances.success
+    ? (balances.value.find(({ memberId }) => memberId === selectedCreditorId)
+        ?.balance ?? 0)
+    : 0;
+  const suggestedSettlementAmount =
+    debtorBalance < 0 && creditorBalance > 0
+      ? toAmountInput(
+          Math.min(-debtorBalance, creditorBalance),
+          group.minorUnitDigits,
+        )
+      : "";
+  useEffect(() => {
+    setSettlementAmount(suggestedSettlementAmount);
+  }, [suggestedSettlementAmount]);
 
   async function handleSubmit(
     event: SubmitEvent & { currentTarget: HTMLFormElement },
@@ -292,47 +301,25 @@ export function ExpensePanel({
     }
   }
 
-  async function handleCorrectionSubmit(
+  function handleCorrectionSubmit(
     event: SubmitEvent & { currentTarget: HTMLFormElement },
   ) {
     event.preventDefault();
     if (!selectedCorrectionExpense) return;
     setCorrectionErrors([]);
     setCorrectionSaveError("");
-    const replacement = replacementAmount.trim()
-      ? {
-          description: selectedCorrectionExpense.description,
-          amount: replacementAmount,
-          date: selectedCorrectionExpense.date,
-          payerId:
-            expensePayerContributions(selectedCorrectionExpense)[0]?.memberId ??
-            "",
-          beneficiaryIds: selectedCorrectionExpense.allocations.map(
-            ({ memberId }) => memberId,
-          ),
-        }
-      : undefined;
-    const reversed = formatMinorUnits(
-      selectedCorrectionExpense.total,
-      selectedCorrectionExpense.minorUnitDigits,
-      selectedCorrectionExpense.currency,
-    );
-    if (
-      !window.confirm(
-        replacement
-          ? `Correct “${selectedCorrectionExpense.description}”: reverse ${reversed} and post a replacement? The original stays in history.`
-          : `Correct “${selectedCorrectionExpense.description}” by reversing ${reversed}? The original stays in history.`,
-      )
-    ) {
-      return;
-    }
+    setCorrectionConfirm(true);
+  }
 
+  async function confirmCorrection() {
+    if (!selectedCorrectionExpense) return;
+    setCorrectionConfirm(false);
     setCorrectionSaving(true);
     try {
       const result = await postExpenseCorrectionCommand(
         repository,
         group.id,
-        { expenseId: selectedCorrectionExpense.id, replacement },
+        { expenseId: selectedCorrectionExpense.id },
         newRecordFactories(),
       );
       if (!result.success) {
@@ -341,7 +328,6 @@ export function ExpensePanel({
       }
       if ("cancelled" in result) return;
       await onPosted();
-      setReplacementAmount("");
       setCorrectionExpenseId("");
     } catch (error) {
       setCorrectionSaveError(
@@ -649,9 +635,8 @@ export function ExpensePanel({
       <section aria-labelledby="correction-title">
         <h3 id="correction-title">Correct an expense</h3>
         <p class="form-help">
-          Corrections append an exact reversal; the original expense stays in
-          history. A replacement is split equally among the original
-          participants and paid by the original's first payer.
+          Corrections append an exact reversal of every allocation; the original
+          expense stays in history.
         </p>
         {correctableExpenses.length === 0 ? (
           <p class="empty-state">No uncorrected expense to reverse.</p>
@@ -678,50 +663,6 @@ export function ExpensePanel({
                 </option>
               ))}
             </select>
-            <label for="correction-replacement-amount">
-              Replacement amount ({group.currency}), optional
-            </label>
-            <input
-              id="correction-replacement-amount"
-              name="replacementAmount"
-              type="text"
-              inputMode="decimal"
-              autoComplete="off"
-              maxLength={24}
-              value={replacementAmount}
-              aria-describedby="correction-replacement-help"
-              onInput={(event) =>
-                setReplacementAmount(event.currentTarget.value)
-              }
-            />
-            <p id="correction-replacement-help" class="form-help">
-              Leave empty to only reverse the expense.
-            </p>
-            {parsedReplacementAmount && !parsedReplacementAmount.success && (
-              <p class="form-help" role="alert">
-                {parsedReplacementAmount.errors[0]}
-              </p>
-            )}
-            {replacementPreview?.success && (
-              <section
-                class="share-preview"
-                aria-labelledby="correction-preview-title"
-              >
-                <h4 id="correction-preview-title">Replacement preview</h4>
-                <ul>
-                  {replacementPreview.value.map((share) => (
-                    <li key={share.memberId}>
-                      {names.get(share.memberId)}:{" "}
-                      {formatMinorUnits(
-                        share.amount,
-                        group.minorUnitDigits,
-                        group.currency,
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
             <button type="submit" disabled={correctionSaving}>
               {correctionSaving ? "Saving…" : "Post correction"}
             </button>
@@ -732,6 +673,27 @@ export function ExpensePanel({
               </p>
             )}
           </form>
+        )}
+        {correctionConfirm && selectedCorrectionExpense && (
+          <ConfirmPanel
+            titleId="correction-confirm-title"
+            title="Confirm correction"
+            confirmLabel="Confirm correction"
+            busy={correctionSaving}
+            onConfirm={() => void confirmCorrection()}
+            onCancel={() => setCorrectionConfirm(false)}
+          >
+            <p>
+              Reverse{" "}
+              {formatMinorUnits(
+                selectedCorrectionExpense.total,
+                selectedCorrectionExpense.minorUnitDigits,
+                selectedCorrectionExpense.currency,
+              )}{" "}
+              of “{selectedCorrectionExpense.description}”. The original stays
+              in history.
+            </p>
+          </ConfirmPanel>
         )}
       </section>
 
@@ -915,6 +877,16 @@ function customAllocationsFor(
     allocations.push({ memberId, amount: parsed.value });
   }
   return { success: true, value: allocations };
+}
+
+function toAmountInput(minor: number, digits: number): string {
+  const sign = minor < 0 ? "-" : "";
+  const absolute = Math.abs(minor);
+  const divisor = 10 ** digits;
+  const whole = Math.floor(absolute / divisor);
+  if (digits === 0) return `${sign}${whole}`;
+  const fraction = String(absolute % divisor).padStart(digits, "0");
+  return `${sign}${whole}.${fraction}`;
 }
 
 function newRecordFactories(): RecordFactories {

@@ -23,6 +23,7 @@ import type { ShareInbox } from "../pwa/share-inbox";
 import type { UpdateToolActions } from "../pwa/update-actions";
 import { serializeGroupBundle } from "../share/group-bundle";
 import type { GroupRepository } from "../storage/groups";
+import { ConfirmPanel } from "./ConfirmPanel";
 import { ExpensePanel } from "./ExpensePanel";
 import { UpdatePanel } from "./UpdatePanel";
 
@@ -55,6 +56,15 @@ export function App({
   const [compactWelcome, setCompactWelcome] = useState(false);
   const selectedGroup = groups.find((group) => group.id === selectedGroupId);
   const updateActions = useRef<UpdateToolActions | null>(null);
+  const [exportConfirm, setExportConfirm] = useState<{
+    mode: "download" | "share";
+    contents: string;
+    groupName: string;
+  } | null>(null);
+  const [memberStatusConfirm, setMemberStatusConfirm] = useState<{
+    member: GroupSummary["members"][number];
+    status: "active" | "archived";
+  } | null>(null);
 
   useEffect(() => {
     let wasCompact = false;
@@ -238,18 +248,26 @@ export function App({
         setSaveError(result.errors.join(" "));
         return;
       }
-      if (
-        !window.confirm(
-          `This bundle contains private names and financial records for “${result.value.group.name}”. Continue to ${mode === "share" ? "share" : "save"} it?`,
-        )
-      ) {
-        return;
-      }
-      const contents = serializeGroupBundle(result.value);
+      setExportConfirm({
+        mode,
+        contents: serializeGroupBundle(result.value),
+        groupName: result.value.group.name,
+      });
+    } catch (error) {
+      setSaveError(errorMessage(error, "Could not prepare this group bundle."));
+    }
+  }
+
+  async function confirmExportGroup() {
+    if (!exportConfirm) return;
+    const { mode, contents, groupName } = exportConfirm;
+    setExportConfirm(null);
+    setSaveError("");
+    try {
       if (mode === "share") {
-        await shareBundle(contents, result.value.group.name);
+        await shareBundle(contents, groupName);
       } else {
-        downloadBundle(contents, result.value.group.name);
+        downloadBundle(contents, groupName);
       }
     } catch (error) {
       setSaveError(
@@ -380,11 +398,10 @@ export function App({
     );
   }
 
-  async function handleMemberStatusChange(
-    member: GroupSummary["members"][number],
-    status: "active" | "archived",
-  ) {
-    if (!selectedGroup) return;
+  async function applyMemberStatusChange() {
+    if (!selectedGroup || !memberStatusConfirm) return;
+    const { member, status } = memberStatusConfirm;
+    setMemberStatusConfirm(null);
     setSaveError("");
     try {
       const result = await changeMemberStatusCommand(
@@ -393,10 +410,7 @@ export function App({
         member.id,
         status,
         newRecordFactories(),
-        (validatedMember, nextStatus, group) =>
-          window.confirm(
-            `${nextStatus === "archived" ? "Archive" : "Restore"} “${validatedMember.name}” in “${group.name}”?`,
-          ),
+        () => true,
       );
       if (!result.success) {
         setMemberErrors(result.errors);
@@ -458,7 +472,7 @@ export function App({
       </header>
       <main class="main-content">
         <section
-          class={`welcome${compactWelcome ? " welcome--compact" : ""}`}
+          class={`welcome${compactWelcome || selectedGroupId !== null ? " welcome--compact" : ""}`}
           aria-labelledby="welcome-title"
         >
           <p class="eyebrow">PRIVATE · OFFLINE-FIRST</p>
@@ -504,6 +518,28 @@ export function App({
                     Share bundle
                   </button>
                 )}
+                {exportConfirm && (
+                  <ConfirmPanel
+                    titleId="export-confirm-title"
+                    title={
+                      exportConfirm.mode === "share"
+                        ? "Confirm sharing"
+                        : "Confirm saving"
+                    }
+                    confirmLabel={
+                      exportConfirm.mode === "share"
+                        ? "Share bundle"
+                        : "Download bundle"
+                    }
+                    onConfirm={() => void confirmExportGroup()}
+                    onCancel={() => setExportConfirm(null)}
+                  >
+                    <p>
+                      This bundle contains private names and financial records
+                      for “{exportConfirm.groupName}”.
+                    </p>
+                  </ConfirmPanel>
+                )}
               </section>
               <section aria-labelledby="people-title">
                 <h3 id="people-title">People</h3>
@@ -519,10 +555,10 @@ export function App({
                         type="button"
                         aria-label={`${member.archived ? "Restore" : "Archive"} ${member.name}`}
                         onClick={() =>
-                          void handleMemberStatusChange(
+                          setMemberStatusConfirm({
                             member,
-                            member.archived ? "active" : "archived",
-                          )
+                            status: member.archived ? "active" : "archived",
+                          })
                         }
                       >
                         {member.archived ? "Restore" : "Archive"}
@@ -530,6 +566,27 @@ export function App({
                     </li>
                   ))}
                 </ul>
+                {memberStatusConfirm && (
+                  <ConfirmPanel
+                    titleId="member-status-confirm-title"
+                    title="Confirm person status"
+                    confirmLabel={
+                      memberStatusConfirm.status === "archived"
+                        ? "Archive person"
+                        : "Restore person"
+                    }
+                    onConfirm={() => void applyMemberStatusChange()}
+                    onCancel={() => setMemberStatusConfirm(null)}
+                  >
+                    <p>
+                      {memberStatusConfirm.status === "archived"
+                        ? "Archive"
+                        : "Restore"}{" "}
+                      “{memberStatusConfirm.member.name}” in “
+                      {selectedGroup.name}”?
+                    </p>
+                  </ConfirmPanel>
+                )}
                 <form class="group-form" onSubmit={handleAddMember}>
                   <label for="new-member-name">Add a person</label>
                   <input

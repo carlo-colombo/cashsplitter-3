@@ -3,7 +3,6 @@ import { expect, type Page, test } from "@playwright/test";
 test("archives a member, settles their balance, and restores the same history identity", async ({
   page,
 }) => {
-  page.on("dialog", (dialog) => dialog.accept());
   await page.goto("./");
   await page.getByLabel("Group name").fill("Archive trip");
   await page.getByLabel("Currency code (ISO 4217)").fill("USD");
@@ -29,6 +28,7 @@ test("archives a member, settles their balance, and restores the same history id
   expect(dinner).toBeTruthy();
 
   await page.getByRole("button", { name: "Archive Blair" }).click();
+  await page.getByRole("button", { name: "Archive person" }).click();
   await expect(page.getByText("Blair (archived)")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Restore Blair" }),
@@ -63,6 +63,7 @@ test("archives a member, settles their balance, and restores the same history id
   await expect(history.getByRole("listitem")).toHaveCount(3);
 
   await page.getByRole("button", { name: "Restore Blair" }).click();
+  await page.getByRole("button", { name: "Restore person" }).click();
   await expect(page.getByText("Blair (archived)")).toHaveCount(0);
   await expect(
     page

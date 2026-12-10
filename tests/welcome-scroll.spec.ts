@@ -41,6 +41,10 @@ test("compacts the welcome hero on scroll and restores it at the top on a phone"
   ).toBeVisible();
 
   await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(copy).toBeHidden();
+  await expect(heading).toBeVisible();
+
+  await page.getByRole("button", { name: "Back to groups" }).click();
   await expect(copy).toBeVisible();
   await expect(heading).toBeVisible();
 });

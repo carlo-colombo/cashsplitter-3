@@ -35,18 +35,19 @@ test("always saves the selected group's exact records as a portable bundle", asy
     ).toHaveCount(0);
   }
 
-  let confirmedPrivacy = false;
-  page.once("dialog", async (dialog) => {
-    confirmedPrivacy = dialog
-      .message()
-      .includes("private names and financial records");
-    await dialog.accept();
-  });
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    saveButton.click(),
+    (async () => {
+      await saveButton.click();
+      const confirmPanel = page.getByRole("region", { name: "Confirm saving" });
+      await expect(confirmPanel).toContainText(
+        "private names and financial records",
+      );
+      await confirmPanel
+        .getByRole("button", { name: "Download bundle" })
+        .click();
+    })(),
   ]);
-  expect(confirmedPrivacy).toBe(true);
   expect(download.suggestedFilename()).toMatch(
     /^cashsplitter-bundle-round-trip\.json$/,
   );

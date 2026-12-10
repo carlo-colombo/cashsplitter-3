@@ -303,6 +303,7 @@ h1 {
 }
 
 .group-form button,
+.share-preview button,
 .secondary-button {
   width: fit-content;
   min-height: 2.75rem;

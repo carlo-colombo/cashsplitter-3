@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("corrects an expense with a replacement while keeping the original in history", async ({
+test("corrects an expense by reversing it while keeping the original in history", async ({
   page,
 }) => {
   await page.goto("./");
@@ -26,29 +26,27 @@ test("corrects an expense with a replacement while keeping the original in histo
   await expect(
     correction.getByLabel("Expense to reverse").locator("option"),
   ).toHaveCount(1);
-  await correction
-    .getByLabel("Replacement amount (USD), optional")
-    .fill("1.234");
+  await expect(
+    correction.getByLabel("Replacement amount (USD), optional"),
+  ).toHaveCount(0);
+
   await correction.getByRole("button", { name: "Post correction" }).click();
-  await expect(page.getByRole("alert")).toContainText(
-    "Enter a positive amount with up to 2 decimal places.",
-  );
+  const correctionConfirm = page.getByRole("region", {
+    name: "Confirm correction",
+  });
+  await expect(correctionConfirm).toContainText("Reverse $10.00");
+  await correctionConfirm.getByRole("button", { name: "Cancel" }).click();
   await expect(history.getByRole("listitem")).toHaveCount(1);
 
-  await correction
-    .getByLabel("Replacement amount (USD), optional")
-    .fill("12.00");
-  const preview = page.getByRole("region", { name: "Replacement preview" });
-  await expect(preview.getByRole("listitem")).toHaveCount(3);
-
-  page.once("dialog", (dialog) => dialog.accept());
   await correction.getByRole("button", { name: "Post correction" }).click();
+  await correctionConfirm
+    .getByRole("button", { name: "Confirm correction" })
+    .click();
 
-  await expect(history.getByRole("listitem")).toHaveCount(3);
+  await expect(history.getByRole("listitem")).toHaveCount(2);
   await expect(history.getByText("Dinner (corrected)")).toBeVisible();
   await expect(history.getByText("Correction · reversal")).toBeVisible();
-  await expect(history.getByText("Dinner (replacement)")).toBeVisible();
-  await expect(balances.getByText("Alex is owed $8.00")).toBeVisible();
-  await expect(balances.getByText("Blair owes $4.00")).toBeVisible();
-  await expect(balances.getByText("Casey owes $4.00")).toBeVisible();
+  await expect(balances.getByText("Alex is settled")).toBeVisible();
+  await expect(balances.getByText("Blair is settled")).toBeVisible();
+  await expect(balances.getByText("Casey is settled")).toBeVisible();
 });

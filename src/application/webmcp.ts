@@ -745,35 +745,12 @@ function createWebMcpTools(dependencies: WebMcpDependencies): Tool[] {
     name: "correct_expense",
     title: "Correct an expense",
     description:
-      "Append an exact reversal of a posted expense and optionally a replacement expense after showing the effect for confirmation; the original stays in history.",
+      "Append an exact reversal of a posted expense after showing the effect for confirmation; the original stays in history.",
     inputSchema: {
       type: "object",
       properties: {
         groupId: { type: "string", minLength: 1 },
         expenseId: { type: "string", minLength: 1 },
-        replacement: {
-          type: "object",
-          properties: {
-            description: { type: "string", minLength: 1 },
-            amount: { type: "string", pattern: "^[0-9]+([.][0-9]+)?$" },
-            date: { type: "string", format: "date" },
-            payerId: { type: "string", minLength: 1 },
-            beneficiaryIds: {
-              type: "array",
-              items: { type: "string", minLength: 1 },
-              minItems: 1,
-              uniqueItems: true,
-            },
-          },
-          required: [
-            "description",
-            "amount",
-            "date",
-            "payerId",
-            "beneficiaryIds",
-          ],
-          additionalProperties: false,
-        },
       },
       required: ["groupId", "expenseId"],
       additionalProperties: false,
@@ -783,33 +760,26 @@ function createWebMcpTools(dependencies: WebMcpDependencies): Tool[] {
       properties: {
         status: { type: "string", enum: ["corrected", "cancelled"] },
         correctionId: { type: "string" },
-        replacementId: { type: "string" },
       },
       required: ["status"],
       additionalProperties: false,
     },
     annotations: { consequentialHint: true },
     execute: async (input) => {
-      const { groupId, expenseId, replacement } =
-        parseExpenseCorrectionInput(input);
+      const { groupId, expenseId } = parseExpenseCorrectionInput(input);
       const result = await postExpenseCorrectionCommand(
         dependencies.repository,
         groupId,
-        { expenseId, replacement },
+        { expenseId },
         dependencies.factories(),
-        (original, replacementRecord, group) =>
-          dependencies.confirm(
-            correctionConfirmation(original, replacementRecord, group),
-          ),
+        (original, _replacement, group) =>
+          dependencies.confirm(correctionConfirmation(original, group)),
       );
       if (!result.success) throw new Error(result.errors.join(" "));
       if ("cancelled" in result) return { status: "cancelled" };
       return {
         status: "corrected",
         correctionId: result.value.correctionId,
-        ...(result.value.replacementId
-          ? { replacementId: result.value.replacementId }
-          : {}),
       };
     },
   });
@@ -1356,7 +1326,6 @@ function isPayerInput(value: unknown): value is ExpensePayerContribution {
 function parseExpenseCorrectionInput(input: Record<string, unknown>): {
   groupId: string;
   expenseId: string;
-  replacement?: SelectedEqualExpenseInput;
 } {
   if (
     typeof input.groupId !== "string" ||
@@ -1366,28 +1335,7 @@ function parseExpenseCorrectionInput(input: Record<string, unknown>): {
   ) {
     throw new Error("Provide a saved group and a posted expense to correct.");
   }
-  let replacement: SelectedEqualExpenseInput | undefined;
-  if (input.replacement !== undefined) {
-    if (
-      typeof input.replacement !== "object" ||
-      input.replacement === null ||
-      Array.isArray(input.replacement)
-    ) {
-      throw new Error("Provide replacement expense details or omit them.");
-    }
-    const parsed = parseSelectedExpenseInput({
-      ...input.replacement,
-      groupId: input.groupId,
-    });
-    replacement = {
-      description: parsed.description,
-      amount: parsed.amount,
-      date: parsed.date,
-      payerId: parsed.payerId,
-      beneficiaryIds: parsed.beneficiaryIds,
-    };
-  }
-  return { groupId: input.groupId, expenseId: input.expenseId, replacement };
+  return { groupId: input.groupId, expenseId: input.expenseId };
 }
 
 function parseSettlementInput(
@@ -1474,7 +1422,6 @@ function expenseConfirmation(
 
 function correctionConfirmation(
   original: ExpensePostedRecord,
-  replacement: ExpensePostedRecord | undefined,
   group: GroupSummary,
 ): string {
   const reversed = formatMinorUnits(
@@ -1482,9 +1429,7 @@ function correctionConfirmation(
     original.minorUnitDigits,
     original.currency,
   );
-  return replacement
-    ? `Correct “${original.description}” in “${group.name}”: reverse ${reversed} and post a replacement for ${formatMinorUnits(replacement.total, replacement.minorUnitDigits, replacement.currency)}? The original stays in history.`
-    : `Correct “${original.description}” in “${group.name}”: reverse ${reversed}? The original stays in history.`;
+  return `Correct “${original.description}” in “${group.name}”: reverse ${reversed}? The original stays in history.`;
 }
 
 function parsePendingImportId(input: Record<string, unknown>): string {

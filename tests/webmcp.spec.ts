@@ -368,17 +368,6 @@ test("registers scoped schemas and safety hints through the injected registrar",
   expect(tools.get("correct_expense")?.inputSchema).toMatchObject({
     properties: {
       expenseId: { type: "string", minLength: 1 },
-      replacement: {
-        type: "object",
-        required: [
-          "description",
-          "amount",
-          "date",
-          "payerId",
-          "beneficiaryIds",
-        ],
-        additionalProperties: false,
-      },
     },
     required: ["groupId", "expenseId"],
     additionalProperties: false,
@@ -891,13 +880,6 @@ test("reverses a posted expense once through the confirmed correction tool", asy
   const input = {
     groupId: group.id,
     expenseId: expense.value.id,
-    replacement: {
-      description: "Dinner corrected",
-      amount: "12.00",
-      date: "2026-03-22",
-      payerId: "member-1",
-      beneficiaryIds: ["member-1", "member-2"],
-    },
   };
 
   await expect(
@@ -908,7 +890,6 @@ test("reverses a posted expense once through the confirmed correction tool", asy
   await expect(invoke(input)).resolves.toMatchObject({
     status: "corrected",
     correctionId: expect.any(String),
-    replacementId: expect.any(String),
   });
   expect(setup.corrections).toHaveLength(1);
   expect(setup.corrections[0].postings).toEqual(
@@ -917,11 +898,11 @@ test("reverses a posted expense once through the confirmed correction tool", asy
       side: posting.side === "debit" ? "credit" : "debit",
     })),
   );
-  expect(setup.expenses).toHaveLength(2);
+  expect(setup.expenses).toHaveLength(1);
   expect(setup.writes).toEqual(["correction:group-1"]);
   expect(setup.confirmations).toEqual([
     expect.stringContaining("Correct “Dinner” in “Weekend”: reverse €10.00"),
-    expect.stringContaining("post a replacement for €12.00"),
+    expect.stringContaining("Correct “Dinner” in “Weekend”: reverse €10.00"),
   ]);
   await expect(invoke(input)).rejects.toThrow("already corrected");
 });
@@ -1430,8 +1411,10 @@ test("keeps the manual group flow usable when document.modelContext is absent", 
     page.getByRole("region", { name: "People" }).getByRole("listitem"),
   ).toHaveCount(2);
   await page.getByRole("button", { name: "Archive Sam" }).click();
+  await page.getByRole("button", { name: "Archive person" }).click();
   await expect(page.getByText("Sam (archived)")).toBeVisible();
   await page.getByRole("button", { name: "Restore Sam" }).click();
+  await page.getByRole("button", { name: "Restore person" }).click();
   await expect(page.getByText("Sam (archived)")).toHaveCount(0);
 
   await page.getByLabel("Description").fill("Custom dinner");
