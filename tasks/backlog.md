@@ -1,6 +1,6 @@
 # CashSplitter 3 — Implementation backlog
 
-**Status:** planning only. No application code has started. Task status and detailed scope live in each linked task file.
+**Status:** CS3-00 implementation is complete and awaiting demo acceptance. No later slice has started. Task status and detailed scope live in each linked task file.
 
 ## Workflow
 

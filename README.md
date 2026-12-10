@@ -2,7 +2,7 @@
 
 A planned mobile-first, offline-first PWA for recording and sharing a trusted group's expenses. Each group has an immutable double-entry ledger; exported group bundles can be previewed and merged on another device.
 
-**Current status: planning only.** No application implementation has started.
+**Current status: CS3-00 is `DEMO_READY`, awaiting owner demo acceptance.** The owner authorized implementation of the full backlog; later slices will start sequentially after this slice is accepted.
 
 ## Planning documents
 
@@ -23,4 +23,4 @@ A planned mobile-first, offline-first PWA for recording and sharing a trusted gr
 - Visual direction: light warm notebook-paper background, subtle purple/blue rules, flat UI, readable non-cursive fonts; styling lives in a dedicated CSS file.
 - Toolchain baseline: TypeScript `>7.0.0`, Vite `>8.0.0`, and Biome for formatting/linting (OXC is an allowed speed-oriented alternative).
 
-Implementation should begin only after the user asks for it.
+Implement one explicitly authorized task at a time; wait for owner acceptance before starting another slice.

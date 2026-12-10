@@ -2,7 +2,7 @@
 
 ## Project status
 
-This repository is currently **documentation and planning only**. Do not create the PWA, application code, CI workflows, or deploy configuration until the user explicitly asks to begin implementation. Keep planning changes in `docs/` and keep this file current when project rules change.
+The owner authorized implementation of the backlog. Work in dependency order, one vertical slice at a time, and follow the status/demo-acceptance workflow in `tasks/backlog.md`. Do not start a later slice while the current slice awaits demo acceptance. Keep planning changes in `docs/` and keep this file current when project rules change.
 
 ## Product constraints
 

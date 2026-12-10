@@ -1,0 +1,32 @@
+{
+  "name": "cashsplitter-3",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "25.8.1"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:pages": "vite build --base=/cashsplitter-3/",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check src tests vite.config.ts playwright.config.ts",
+    "format": "biome format --write src tests vite.config.ts playwright.config.ts",
+    "test": "playwright test"
+  },
+  "dependencies": {
+    "preact": "11.3.0"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@biomejs/biome": "2.6.10",
+    "@playwright/test": "1.65.2",
+    "@preact/preset-vite": "2.10.6",
+    "@types/node": "25.8.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.2",
+    "vite-plugin-pwa": "2.0.0"
+  }
+}

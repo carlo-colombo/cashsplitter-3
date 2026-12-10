@@ -1,0 +1,23 @@
+{
+  "name": "CashSplitter",
+  "short_name": "CashSplitter",
+  "description": "A private, offline-first shared-expense ledger for trusted groups.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fcfaf3",
+  "theme_color": "#fcfaf3",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
