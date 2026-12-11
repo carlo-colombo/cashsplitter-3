@@ -1,6 +1,6 @@
 # CashSplitter 3 — Implementation backlog
 
-**Status:** 23 tasks total: 0 `DONE`, 0 `IN_PROGRESS`, 22 `DEMO_READY` (CS3-00–CS3-17, CS3-19–CS3-22), 0 `READY`, and 1 `BLOCKED` (CS3-18). CS3-18 is blocked pending a compatible upstream deploy-pages release. CS3-20 and CS3-21 ran sequentially because they shared the shell UI and styles. Implementation continues without waiting for demo feedback. Task status and detailed scope live in each linked task file.
+**Status:** 31 tasks total: 0 `DONE`, 0 `IN_PROGRESS`, 22 `DEMO_READY` (CS3-00–CS3-17, CS3-19–CS3-22), 8 `READY` (CS3-23–CS3-30), and 1 `BLOCKED` (CS3-18). CS3-18 is blocked pending a compatible upstream deploy-pages release. CS3-20 and CS3-21 ran sequentially because they shared the shell UI and styles. Implementation continues without waiting for demo feedback. Task status and detailed scope live in each linked task file.
 
 ## Workflow
 
@@ -56,3 +56,14 @@
 - [CS3-11 — Import a new group with preview](CS3-11.md)
 - [CS3-12 — Merge a same-group bundle with preview](CS3-12.md)
 - [CS3-13 — Receive a group bundle from Android share sheet](CS3-13.md)
+
+## 4. Interface density and navigation (owner feedback)
+
+- [CS3-23 — Compact workspace layout and control sizing](CS3-23.md)
+- [CS3-24 — Hash-route navigation shell and app menu](CS3-24.md)
+- [CS3-25 — Manage group page with import and export](CS3-25.md)
+- [CS3-26 — Move the update check into the app menu with an attention dot](CS3-26.md)
+- [CS3-27 — People management inside Manage group](CS3-27.md)
+- [CS3-28 — Move "Record a settlement" to its own page](CS3-28.md)
+- [CS3-29 — Correct an expense from its ledger entry](CS3-29.md)
+- [CS3-30 — Show owed/due beside each member name](CS3-30.md)
