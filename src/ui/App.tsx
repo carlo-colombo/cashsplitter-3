@@ -30,6 +30,7 @@ import type { UpdateToolActions } from "../pwa/update-actions";
 import { serializeGroupBundle } from "../share/group-bundle";
 import type { GroupRepository } from "../storage/groups";
 import {
+  APP_LICENSE,
   BLOG_URL,
   bundledLicenses,
   copyrightLine,
@@ -762,8 +763,13 @@ export function App({
           </p>
           <h3>Licenses</h3>
           <p class="form-help">
-            CashSplitter is built with these third-party packages.
+            CashSplitter is released under the {APP_LICENSE} license. It is
+            built with these third-party packages.
           </p>
+          <LicenseList
+            title="This app"
+            licenses={[{ name: "CashSplitter", license: APP_LICENSE }]}
+          />
           <LicenseList
             title="Bundled with the app"
             licenses={bundledLicenses}

@@ -1,5 +1,6 @@
 export const BLOG_URL = "https://blog.litapp.ovh";
 export const COPYRIGHT_HOLDER = "Carlo Colombo";
+export const APP_LICENSE = "MIT";
 
 export function copyrightLine(): string {
   return `© ${new Date().getFullYear()} ${COPYRIGHT_HOLDER}`;
@@ -11,10 +12,14 @@ export type ThirdPartyLicense = {
 };
 
 // Read from each package's package.json (or LICENSE.md for DiceBear styles).
+// Only packages that ship inside the PWA belong here.
 export const bundledLicenses: ThirdPartyLicense[] = [
   { name: "Preact", license: "MIT" },
   { name: "DiceBear core", license: "MIT" },
-  { name: "DiceBear styles", license: "MIT; avatar artwork CC0 1.0" },
+  {
+    name: "DiceBear styles (Skyline, Critters artwork)",
+    license: "CC0 1.0",
+  },
   { name: "Workbox", license: "MIT" },
 ];
 

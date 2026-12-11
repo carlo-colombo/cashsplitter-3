@@ -22,7 +22,15 @@ test("opens About from the menu with the copyright, blog link, and licenses", as
   await expect(blogLink).toHaveAttribute("href", BLOG_URL);
   await expect(blogLink).toHaveAttribute("rel", "noopener noreferrer");
 
+  await expect(
+    main.getByText("CashSplitter · MIT", { exact: true }),
+  ).toBeVisible();
   await expect(main.getByText("Preact · MIT", { exact: true })).toBeVisible();
+  await expect(
+    main.getByText("DiceBear styles (Skyline, Critters artwork) · CC0 1.0", {
+      exact: true,
+    }),
+  ).toBeVisible();
   await expect(
     main.getByText("TypeScript · Apache-2.0", { exact: true }),
   ).toBeVisible();
