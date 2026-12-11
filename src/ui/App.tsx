@@ -24,6 +24,7 @@ import type { UpdateToolActions } from "../pwa/update-actions";
 import { serializeGroupBundle } from "../share/group-bundle";
 import type { GroupRepository } from "../storage/groups";
 import { ConfirmPanel } from "./ConfirmPanel";
+import { CorrectionPanel } from "./CorrectionPanel";
 import { ExpensePanel } from "./ExpensePanel";
 import { formatRoute, parseRoute, type Route } from "./routes";
 import { SettlementPanel } from "./SettlementPanel";
@@ -63,7 +64,7 @@ export function App({
   const [shareImportLoading, setShareImportLoading] = useState(false);
   const [compactWelcome, setCompactWelcome] = useState(false);
   const selectedGroup =
-    route.name === "group"
+    route.name === "group" || route.name === "correction"
       ? groups.find((group) => group.id === route.groupId)
       : undefined;
   const selectedGroupId = selectedGroup?.id ?? null;
@@ -71,6 +72,7 @@ export function App({
   const groupHeadingRef = useRef<HTMLHeadingElement>(null);
   const manageHeadingRef = useRef<HTMLHeadingElement>(null);
   const settlementHeadingRef = useRef<HTMLHeadingElement>(null);
+  const correctionHeadingRef = useRef<HTMLHeadingElement>(null);
   const importHeadingRef = useRef<HTMLHeadingElement>(null);
   const updatesHeadingRef = useRef<HTMLHeadingElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -107,7 +109,8 @@ export function App({
   }, []);
 
   useEffect(() => {
-    if (loading || route.name !== "group") return;
+    if (loading) return;
+    if (route.name !== "group" && route.name !== "correction") return;
     if (groups.some((group) => group.id === route.groupId)) return;
     navigate({ name: "groups" }, { replace: true });
     setRouteMessage("That group is not available. Showing all groups.");
@@ -120,29 +123,33 @@ export function App({
     previousRouteKey.current = key;
     if (isFirstRender) return;
     const headingRef =
-      route.name === "group"
-        ? route.section === "manage"
-          ? manageHeadingRef
-          : route.section === "settlement"
-            ? settlementHeadingRef
-            : groupHeadingRef
-        : route.name === "import"
-          ? importHeadingRef
-          : route.name === "updates"
-            ? updatesHeadingRef
-            : groupsHeadingRef;
+      route.name === "correction"
+        ? correctionHeadingRef
+        : route.name === "group"
+          ? route.section === "manage"
+            ? manageHeadingRef
+            : route.section === "settlement"
+              ? settlementHeadingRef
+              : groupHeadingRef
+          : route.name === "import"
+            ? importHeadingRef
+            : route.name === "updates"
+              ? updatesHeadingRef
+              : groupsHeadingRef;
     headingRef.current?.focus();
   }, [route, loading]);
 
   useEffect(() => {
     const title =
-      route.name === "group"
-        ? (selectedGroup?.name ?? "Group")
-        : route.name === "import"
-          ? "Import a group"
-          : route.name === "updates"
-            ? "App updates"
-            : "Your groups";
+      route.name === "correction"
+        ? "Correct expense"
+        : route.name === "group"
+          ? (selectedGroup?.name ?? "Group")
+          : route.name === "import"
+            ? "Import a group"
+            : route.name === "updates"
+              ? "App updates"
+              : "Your groups";
     document.title = `${title} — CashSplitter`;
     setPageTitle(title);
   }, [route, selectedGroup?.name]);
@@ -671,9 +678,11 @@ export function App({
                 ? "manage-title"
                 : showingSettlement
                   ? "settle-up-title"
-                  : selectedGroup
-                    ? "group-title"
-                    : "groups-title"
+                  : route.name === "correction"
+                    ? "correction-title"
+                    : selectedGroup
+                      ? "group-title"
+                      : "groups-title"
           }
           hidden={route.name === "updates"}
         >
@@ -857,6 +866,67 @@ export function App({
                 </p>
               )}
             </>
+          ) : route.name === "correction" && selectedGroup ? (
+            <>
+              <button
+                class="secondary-button back-button"
+                type="button"
+                onClick={() =>
+                  navigate({
+                    name: "group",
+                    groupId: selectedGroup.id,
+                    section: null,
+                  })
+                }
+              >
+                Back to group
+              </button>
+              <h2
+                id="correction-title"
+                ref={correctionHeadingRef}
+                tabIndex={-1}
+              >
+                Correct expense
+              </h2>
+              <p class="group-currency">
+                {selectedGroup.name} · {selectedGroup.currency}
+              </p>
+              {ledgerGroupId === selectedGroup.id ? (
+                <CorrectionPanel
+                  key={`${selectedGroup.id}:${route.expenseId}`}
+                  group={selectedGroup}
+                  expenseId={route.expenseId}
+                  ledgerRecords={ledgerRecords}
+                  repository={repository}
+                  onCorrected={async () => {
+                    const savedRecords = await repository.listLedgerRecords(
+                      selectedGroup.id,
+                    );
+                    setLedgerRecords(savedRecords);
+                    setLedgerGroupId(selectedGroup.id);
+                    navigate({
+                      name: "group",
+                      groupId: selectedGroup.id,
+                      section: null,
+                    });
+                  }}
+                  onCancel={() =>
+                    navigate({
+                      name: "group",
+                      groupId: selectedGroup.id,
+                      section: null,
+                    })
+                  }
+                />
+              ) : (
+                <p role="status">Loading ledger history…</p>
+              )}
+              {saveError && (
+                <p class="error-message" role="alert">
+                  {saveError}
+                </p>
+              )}
+            </>
           ) : selectedGroup ? (
             <>
               <button
@@ -916,6 +986,13 @@ export function App({
                   setLedgerRecords(savedRecords);
                   setLedgerGroupId(selectedGroup.id);
                 }}
+                onCorrect={(expenseId) =>
+                  navigate({
+                    name: "correction",
+                    groupId: selectedGroup.id,
+                    expenseId,
+                  })
+                }
               />
               {saveError && (
                 <p class="error-message" role="alert">
