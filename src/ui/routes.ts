@@ -6,6 +6,7 @@ export type Route =
   | { name: "groups" }
   | { name: "import" }
   | { name: "updates" }
+  | { name: "about" }
   | { name: "group"; groupId: string; section: GroupSection | null }
   | { name: "correction"; groupId: string; expenseId: string };
 
@@ -21,6 +22,9 @@ export function parseRoute(hash: string): Route {
   }
   if (segments.length === 1 && segments[0] === "updates") {
     return { name: "updates" };
+  }
+  if (segments.length === 1 && segments[0] === "about") {
+    return { name: "about" };
   }
   if (segments[0] !== "group") {
     return { name: "groups" };
@@ -54,6 +58,8 @@ export function formatRoute(route: Route): string {
       return "#/import";
     case "updates":
       return "#/updates";
+    case "about":
+      return "#/about";
     case "group":
       return `#/group/${encodeURIComponent(route.groupId)}${
         route.section ? `/${route.section}` : ""

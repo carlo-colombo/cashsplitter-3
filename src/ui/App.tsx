@@ -29,6 +29,13 @@ import type { ShareInbox } from "../pwa/share-inbox";
 import type { UpdateToolActions } from "../pwa/update-actions";
 import { serializeGroupBundle } from "../share/group-bundle";
 import type { GroupRepository } from "../storage/groups";
+import {
+  BLOG_URL,
+  bundledLicenses,
+  copyrightLine,
+  developmentLicenses,
+  type ThirdPartyLicense,
+} from "./about";
 import { avatarDataUri } from "./avatars";
 import { ConfirmPanel } from "./ConfirmPanel";
 import { CorrectionPanel } from "./CorrectionPanel";
@@ -86,6 +93,7 @@ export function App({
   const correctionHeadingRef = useRef<HTMLHeadingElement>(null);
   const importHeadingRef = useRef<HTMLHeadingElement>(null);
   const updatesHeadingRef = useRef<HTMLHeadingElement>(null);
+  const aboutHeadingRef = useRef<HTMLHeadingElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const previousRouteKey = useRef<string | null>(null);
   const updateActions = useRef<UpdateToolActions | null>(null);
@@ -150,7 +158,9 @@ export function App({
             ? importHeadingRef
             : route.name === "updates"
               ? updatesHeadingRef
-              : groupsHeadingRef;
+              : route.name === "about"
+                ? aboutHeadingRef
+                : groupsHeadingRef;
     headingRef.current?.focus();
   }, [route, loading]);
 
@@ -164,7 +174,9 @@ export function App({
             ? "Import a group"
             : route.name === "updates"
               ? "App updates"
-              : "Your groups";
+              : route.name === "about"
+                ? "About"
+                : "Your groups";
     document.title = `${title} — CashSplitter`;
     setPageTitle(title);
   }, [route, selectedGroup?.name]);
@@ -703,6 +715,9 @@ export function App({
               </>
             )}
           </button>
+          <button type="button" onClick={() => navigate({ name: "about" })}>
+            About
+          </button>
         </nav>
       </header>
       <p class="visually-hidden" aria-live="polite" aria-atomic="true">
@@ -718,6 +733,38 @@ export function App({
           headingRef={updatesHeadingRef}
           hidden={route.name !== "updates"}
         />
+        <section
+          class="workspace about"
+          aria-labelledby="about-title"
+          hidden={route.name !== "about"}
+        >
+          <h2 id="about-title" ref={aboutHeadingRef} tabIndex={-1}>
+            About
+          </h2>
+          <p>
+            CashSplitter is a private, offline-first expense ledger for trusted
+            groups.
+          </p>
+          <p>{copyrightLine()}</p>
+          <p>
+            Blog:{" "}
+            <a href={BLOG_URL} target="_blank" rel="noopener noreferrer">
+              blog.litapp.ovh
+            </a>
+          </p>
+          <h3>Licenses</h3>
+          <p class="form-help">
+            CashSplitter is built with these third-party packages.
+          </p>
+          <LicenseList
+            title="Bundled with the app"
+            licenses={bundledLicenses}
+          />
+          <LicenseList
+            title="Build and development tools"
+            licenses={developmentLicenses}
+          />
+        </section>
         {route.name === "groups" && (
           <section
             class={`welcome${compactWelcome ? " welcome--compact" : ""}`}
@@ -746,7 +793,7 @@ export function App({
                       ? "group-title"
                       : "groups-title"
           }
-          hidden={route.name === "updates"}
+          hidden={route.name === "updates" || route.name === "about"}
         >
           {showingImport ? (
             <h2 id="import-title" ref={importHeadingRef} tabIndex={-1}>
@@ -1315,6 +1362,12 @@ export function App({
       </main>
       <footer class="site-footer">
         <p>No account or cloud sync.</p>
+        <p>{copyrightLine()}</p>
+        <p>
+          <a href={BLOG_URL} target="_blank" rel="noopener noreferrer">
+            blog.litapp.ovh
+          </a>
+        </p>
       </footer>
     </div>
   );
@@ -1336,6 +1389,27 @@ function MergePreviewRecords({
         ))}
       </ul>
     </>
+  );
+}
+
+function LicenseList({
+  title,
+  licenses,
+}: {
+  title: string;
+  licenses: ThirdPartyLicense[];
+}) {
+  return (
+    <section aria-label={title}>
+      <h4>{title}</h4>
+      <ul class="license-list">
+        {licenses.map(({ name, license }) => (
+          <li key={name}>
+            {name} · {license}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
