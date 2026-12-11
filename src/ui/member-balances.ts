@@ -1,10 +1,16 @@
 import { type ExpenseBalance, formatMinorUnits } from "../domain/expenses";
 import type { GroupMember, Validation } from "../domain/groups";
 
+export type BalanceKind = "debit" | "credit" | "settled";
+
 export type MemberBalanceLine = {
   memberId: string;
   label: string;
 };
+
+export function balanceKind(balance: number): BalanceKind {
+  return balance > 0 ? "credit" : balance < 0 ? "debit" : "settled";
+}
 
 export function memberBalanceLines(
   members: readonly GroupMember[],
@@ -22,12 +28,13 @@ export function memberBalanceLines(
       .map(({ id }) => {
         const balance =
           balances.value.find((entry) => entry.memberId === id)?.balance ?? 0;
+        const kind = balanceKind(balance);
         return {
           memberId: id,
           label:
-            balance > 0
+            kind === "credit"
               ? `is owed ${formatMinorUnits(balance, minorUnitDigits, currency)}`
-              : balance < 0
+              : kind === "debit"
                 ? `owes ${formatMinorUnits(-balance, minorUnitDigits, currency)}`
                 : "settled",
         };
