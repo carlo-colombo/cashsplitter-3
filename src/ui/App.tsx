@@ -25,6 +25,7 @@ import { serializeGroupBundle } from "../share/group-bundle";
 import type { GroupRepository } from "../storage/groups";
 import { ConfirmPanel } from "./ConfirmPanel";
 import { ExpensePanel } from "./ExpensePanel";
+import { formatRoute, parseRoute, type Route } from "./routes";
 import { UpdatePanel } from "./UpdatePanel";
 
 export function App({
@@ -37,7 +38,12 @@ export function App({
   modelContext?: ModelContextRegistrar;
 }) {
   const [groups, setGroups] = useState<GroupSummary[]>([]);
-  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const [route, setRoute] = useState<Route>(() =>
+    parseRoute(window.location.hash),
+  );
+  const [routeMessage, setRouteMessage] = useState("");
+  const [pageTitle, setPageTitle] = useState("");
+  const [menuOpen, setMenuOpen] = useState(false);
   const [ledgerRecords, setLedgerRecords] = useState<LedgerRecord[]>([]);
   const [ledgerGroupId, setLedgerGroupId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -54,7 +60,16 @@ export function App({
   const [importSaving, setImportSaving] = useState(false);
   const [shareImportLoading, setShareImportLoading] = useState(false);
   const [compactWelcome, setCompactWelcome] = useState(false);
-  const selectedGroup = groups.find((group) => group.id === selectedGroupId);
+  const selectedGroup =
+    route.name === "group"
+      ? groups.find((group) => group.id === route.groupId)
+      : undefined;
+  const selectedGroupId = selectedGroup?.id ?? null;
+  const groupsHeadingRef = useRef<HTMLHeadingElement>(null);
+  const groupHeadingRef = useRef<HTMLHeadingElement>(null);
+  const importHeadingRef = useRef<HTMLHeadingElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const previousRouteKey = useRef<string | null>(null);
   const updateActions = useRef<UpdateToolActions | null>(null);
   const [exportConfirm, setExportConfirm] = useState<{
     mode: "download" | "share";
@@ -79,6 +94,56 @@ export function App({
     window.addEventListener("scroll", updateWelcome, { passive: true });
     return () => window.removeEventListener("scroll", updateWelcome);
   }, []);
+
+  useEffect(() => {
+    const handleHashChange = () => setRoute(parseRoute(window.location.hash));
+    window.addEventListener("hashchange", handleHashChange);
+    return () => window.removeEventListener("hashchange", handleHashChange);
+  }, []);
+
+  useEffect(() => {
+    if (loading || route.name !== "group") return;
+    if (groups.some((group) => group.id === route.groupId)) return;
+    navigate({ name: "groups" }, { replace: true });
+    setRouteMessage("That group is not available. Showing all groups.");
+  }, [groups, loading, route]);
+
+  useEffect(() => {
+    const key = formatRoute(route);
+    if (previousRouteKey.current === key) return;
+    const isFirstRender = previousRouteKey.current === null;
+    previousRouteKey.current = key;
+    if (isFirstRender) return;
+    const headingRef =
+      route.name === "group"
+        ? groupHeadingRef
+        : route.name === "import"
+          ? importHeadingRef
+          : groupsHeadingRef;
+    headingRef.current?.focus();
+  }, [route, loading]);
+
+  useEffect(() => {
+    const title =
+      route.name === "group"
+        ? (selectedGroup?.name ?? "Group")
+        : route.name === "import"
+          ? "Import a group"
+          : "Your groups";
+    document.title = `${title} — CashSplitter`;
+    setPageTitle(title);
+  }, [route, selectedGroup?.name]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setMenuOpen(false);
+      menuButtonRef.current?.focus();
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [menuOpen]);
 
   useEffect(() => {
     if (!selectedGroupId) {
@@ -146,6 +211,7 @@ export function App({
     }
 
     let cancelled = false;
+    navigate({ name: "import" }, { replace: true });
     setShareImportLoading(true);
     void previewPendingImportCommand(repository, shareInbox, pendingId)
       .then((result) => {
@@ -198,8 +264,26 @@ export function App({
     return () => controller.abort();
   }, [repository, shareInbox, modelContext]);
 
+  function navigate(next: Route, options: { replace?: boolean } = {}) {
+    const hash = formatRoute(next);
+    setMenuOpen(false);
+    setRouteMessage("");
+    if (options.replace) {
+      const url = new URL(window.location.href);
+      url.hash = hash;
+      window.history.replaceState(
+        null,
+        "",
+        `${url.pathname}${url.search}${url.hash}`,
+      );
+    } else if (window.location.hash !== hash) {
+      window.location.hash = hash;
+    }
+    setRoute(next);
+  }
+
   function navigateHome() {
-    setSelectedGroupId(null);
+    navigate({ name: "groups" });
     setSaveError("");
   }
 
@@ -228,7 +312,7 @@ export function App({
 
       setCreateErrors([]);
       setGroups(await repository.listGroups());
-      setSelectedGroupId(result.value);
+      navigate({ name: "group", groupId: result.value, section: null });
       form.reset();
     } catch (error) {
       setSaveError(errorMessage(error, "Could not save this group."));
@@ -342,7 +426,11 @@ export function App({
         );
         setLedgerGroupId(result.value.groupId);
       }
-      setSelectedGroupId(result.value.groupId);
+      navigate({
+        name: "group",
+        groupId: result.value.groupId,
+        section: null,
+      });
       setImportPreview(null);
     } catch (error) {
       setImportPreview(null);
@@ -372,6 +460,7 @@ export function App({
         setImportError(errorMessage(error, "Could not clear the share inbox."));
       }
     }
+    if (route.name === "import") navigateHome();
   }
 
   async function finishPendingShare(pendingId: string) {
@@ -469,7 +558,37 @@ export function App({
         >
           CashSplitter
         </button>
+        <button
+          ref={menuButtonRef}
+          class="menu-button"
+          type="button"
+          aria-label="Menu"
+          aria-expanded={menuOpen}
+          aria-controls="app-menu"
+          onClick={() => setMenuOpen((open) => !open)}
+        >
+          <span aria-hidden="true">☰</span>
+        </button>
+        <nav
+          id="app-menu"
+          class="app-menu"
+          aria-label="App menu"
+          hidden={!menuOpen}
+        >
+          <button type="button" onClick={navigateHome}>
+            Home
+          </button>
+          <button type="button" aria-disabled="true">
+            Import a group
+          </button>
+          <button type="button" aria-disabled="true">
+            App updates
+          </button>
+        </nav>
       </header>
+      <p class="visually-hidden" aria-live="polite" aria-atomic="true">
+        {pageTitle}
+      </p>
       <main class="main-content">
         <section
           class={`welcome${compactWelcome || selectedGroupId !== null ? " welcome--compact" : ""}`}
@@ -495,7 +614,9 @@ export function App({
               >
                 Back to groups
               </button>
-              <h2 id="group-title">{selectedGroup.name}</h2>
+              <h2 id="group-title" ref={groupHeadingRef} tabIndex={-1}>
+                {selectedGroup.name}
+              </h2>
               <p class="group-currency">Currency: {selectedGroup.currency}</p>
               <section class="group-form" aria-labelledby="group-export-title">
                 <h3 id="group-export-title">Save or share this group</h3>
@@ -617,7 +738,14 @@ export function App({
             </>
           ) : (
             <>
-              <h2 id="groups-title">Your groups</h2>
+              <h2 id="groups-title" ref={groupsHeadingRef} tabIndex={-1}>
+                Your groups
+              </h2>
+              {routeMessage && (
+                <p class="error-message" role="alert">
+                  {routeMessage}
+                </p>
+              )}
               {loading && <p role="status">Loading saved groups…</p>}
               {loadError && (
                 <p class="error-message" role="alert">
@@ -643,7 +771,11 @@ export function App({
                         type="button"
                         aria-label={`Open ${group.name}`}
                         onClick={() => {
-                          setSelectedGroupId(group.id);
+                          navigate({
+                            name: "group",
+                            groupId: group.id,
+                            section: null,
+                          });
                           setSaveError("");
                         }}
                       >
@@ -692,7 +824,9 @@ export function App({
             </>
           )}
           <section class="group-form" aria-labelledby="group-import-title">
-            <h3 id="group-import-title">Import or merge a group</h3>
+            <h3 id="group-import-title" ref={importHeadingRef} tabIndex={-1}>
+              Import or merge a group
+            </h3>
             <p class="form-help">
               Choose a CashSplitter bundle. It is untrusted; review the preview
               before importing or merging.

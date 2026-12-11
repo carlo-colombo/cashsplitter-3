@@ -50,7 +50,9 @@ test("previews an equal split, posts an expense, and reloads balances offline", 
   await page.evaluate(() => navigator.serviceWorker.ready);
   await context.setOffline(true);
   await page.reload();
-  await page.getByRole("button", { name: "Open Three-person trip" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Three-person trip" }),
+  ).toBeVisible();
   await expect(
     page.getByRole("region", { name: "Ledger history" }).getByText("Dinner"),
   ).toBeVisible();
@@ -71,7 +73,9 @@ test("previews an equal split, posts an expense, and reloads balances offline", 
   ).toBe(0);
 
   await page.reload();
-  await page.getByRole("button", { name: "Open Three-person trip" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Three-person trip" }),
+  ).toBeVisible();
   await expect(
     page.getByRole("region", { name: "Ledger history" }).getByText("Dinner"),
   ).toBeVisible();
