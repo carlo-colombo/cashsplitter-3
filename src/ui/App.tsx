@@ -1353,7 +1353,6 @@ export function App({
                         <button
                           class="group-button"
                           type="button"
-                          aria-label={`Open ${group.name} ${group.currency} ${activeCount} ${activePeople} ${total}`}
                           onClick={() => {
                             navigate({
                               name: "group",
@@ -1363,19 +1362,17 @@ export function App({
                             setSaveError("");
                           }}
                         >
-                          <span class="group-name">
-                            <img
-                              class="avatar"
-                              src={avatarDataUri("group", group.id)}
-                              alt=""
-                              aria-hidden="true"
-                            />
+                          <img
+                            class="avatar group-avatar"
+                            src={avatarDataUri("group", group.id)}
+                            alt=""
+                            aria-hidden="true"
+                          />
+                          <span class="group-info">
                             <strong>{group.name}</strong>
-                          </span>{" "}
-                          <span class="group-meta">
                             <span>
                               {group.currency} · {activeCount} {activePeople}
-                            </span>{" "}
+                            </span>
                             <span class="group-total">{total}</span>
                           </span>
                         </button>

@@ -39,7 +39,7 @@ test("previews an equal split, posts an expense, and reloads balances offline", 
 
   await page.getByRole("button", { name: "Back to groups" }).click();
   await page.reload();
-  await page.getByRole("button", { name: "Open Three-person trip" }).click();
+  await page.getByRole("button", { name: "Three-person trip" }).click();
   await expect(
     page.getByRole("region", { name: "Ledger history" }).getByText("Dinner"),
   ).toBeVisible();

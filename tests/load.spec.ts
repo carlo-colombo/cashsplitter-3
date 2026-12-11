@@ -41,7 +41,7 @@ test("stays responsive with 20 groups of 110 ledger records on a phone", async (
   const homeStart = Date.now();
   await page.goto("./");
   await expect(
-    page.getByRole("button", { name: /^Open Load group \d+ / }),
+    page.getByRole("button", { name: /^Load group \d+ / }),
   ).toHaveCount(20);
   const homeMs = Date.now() - homeStart;
   logTime("home with 20 groups", homeMs);
@@ -51,7 +51,7 @@ test("stays responsive with 20 groups of 110 ledger records on a phone", async (
   expect(homeAccessibility.violations).toEqual([]);
 
   const openStart = Date.now();
-  await page.getByRole("button", { name: /^Open Load group 1 / }).click();
+  await page.getByRole("button", { name: /^Load group 1 / }).click();
   await expect(
     page.getByRole("region", { name: "People" }).getByRole("listitem"),
   ).toHaveCount(6);
@@ -67,7 +67,7 @@ test("stays responsive with 20 groups of 110 ledger records on a phone", async (
 
   await page.getByRole("button", { name: "Back to groups" }).click();
   const switchStart = Date.now();
-  await page.getByRole("button", { name: /^Open Load group 2 / }).click();
+  await page.getByRole("button", { name: /^Load group 2 / }).click();
   await expect(
     page.getByRole("region", { name: "Ledger history" }).getByRole("listitem"),
   ).toHaveCount(110);

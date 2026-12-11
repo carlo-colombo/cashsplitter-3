@@ -10,7 +10,7 @@ test("cancels, exports first, then deletes one group and updates the home list",
   await createGroup(page, "Keep me", "Sam");
   await page.getByRole("button", { name: "Back to groups" }).click();
 
-  await page.getByRole("button", { name: "Open Delete me" }).click();
+  await page.getByRole("button", { name: "Delete me" }).click();
   await page.getByRole("button", { name: "Menu" }).click();
   await page
     .getByRole("navigation", { name: "App menu" })
@@ -38,9 +38,7 @@ test("cancels, exports first, then deletes one group and updates the home list",
 
   await confirmation.getByRole("button", { name: "Cancel" }).click();
   await expect(confirmation).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: "Open Delete me" }),
-  ).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Delete me" })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Delete group" }).click();
   await page.getByRole("button", { name: "Export bundle first" }).click();
@@ -58,20 +56,12 @@ test("cancels, exports first, then deletes one group and updates the home list",
   await expect(
     page.getByRole("heading", { name: "Your groups" }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Open Delete me" }),
-  ).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: "Open Keep me" }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Delete me" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Keep me" })).toBeVisible();
 
   await page.reload();
-  await expect(
-    page.getByRole("button", { name: "Open Delete me" }),
-  ).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: "Open Keep me" }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Delete me" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Keep me" })).toBeVisible();
 });
 
 async function createGroup(

@@ -153,7 +153,7 @@ test("marks a waiting service worker and preserves IndexedDB groups after applyi
       .getByRole("button", { name: "Home" })
       .click();
     await expect(
-      page.getByRole("button", { name: "Open Update-safe trip" }),
+      page.getByRole("button", { name: "Update-safe trip" }),
     ).toBeVisible();
     expect(await readStoredRecords(page)).toEqual(recordsBeforeUpdate);
   } finally {

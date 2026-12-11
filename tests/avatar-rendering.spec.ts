@@ -34,7 +34,7 @@ test("renders distinct decorative avatars for groups and people", async ({
     expect(source).toMatch(/^data:image\/svg\+xml/);
   }
 
-  await page.getByRole("button", { name: "Open Avatar trip" }).click();
+  await page.getByRole("button", { name: "Avatar trip" }).click();
   const groupHero = page.locator(".avatar--group-hero");
   await expect(groupHero).toHaveCount(1);
   await expect(groupHero).toBeVisible();

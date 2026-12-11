@@ -29,7 +29,7 @@ test("always exposes the bundle picker and supports preview, cancel, and confirm
     "The group bundle is not valid JSON.",
   );
   await expect(
-    page.getByRole("button", { name: "Open Imported weekend" }),
+    page.getByRole("button", { name: "Imported weekend" }),
   ).toHaveCount(0);
 
   const bundle = importBundleSource();
@@ -47,7 +47,7 @@ test("always exposes the bundle picker and supports preview, cancel, and confirm
   await expect(page.getByText("Alex", { exact: true })).toBeVisible();
   await expect(page.getByText("Sam", { exact: true })).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Open Imported weekend" }),
+    page.getByRole("button", { name: "Imported weekend" }),
   ).toHaveCount(0);
 
   await page.getByRole("button", { name: "Cancel import" }).click();
@@ -55,7 +55,7 @@ test("always exposes the bundle picker and supports preview, cancel, and confirm
     page.getByRole("heading", { name: "Import preview" }),
   ).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: "Open Imported weekend" }),
+    page.getByRole("button", { name: "Imported weekend" }),
   ).toHaveCount(0);
 
   await page.getByRole("button", { name: "Menu" }).click();
@@ -78,10 +78,10 @@ test("always exposes the bundle picker and supports preview, cancel, and confirm
 
   await page.getByRole("button", { name: "Back to groups" }).click();
   await expect(
-    page.getByRole("button", { name: "Open Imported weekend" }),
+    page.getByRole("button", { name: "Imported weekend" }),
   ).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "Open Imported weekend" }).click();
+  await page.getByRole("button", { name: "Imported weekend" }).click();
   await expect(
     page.getByRole("region", { name: "Ledger history" }),
   ).toContainText("Dinner");

@@ -56,7 +56,7 @@ test("previews a Splitwise CSV, cancels without writes, imports, and rejects a d
     page.getByRole("heading", { name: "Splitwise import preview" }),
   ).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: "Open Imported from Splitwise" }),
+    page.getByRole("button", { name: "Imported from Splitwise" }),
   ).toHaveCount(0);
 
   await picker.setInputFiles(file);
@@ -77,11 +77,11 @@ test("previews a Splitwise CSV, cancels without writes, imports, and rejects a d
 
   await page.getByRole("button", { name: "Back to groups" }).click();
   await expect(
-    page.getByRole("button", { name: "Open Splitwise weekend" }),
+    page.getByRole("button", { name: "Splitwise weekend" }),
   ).toBeVisible();
   await page.reload();
   await expect(
-    page.getByRole("button", { name: "Open Splitwise weekend" }),
+    page.getByRole("button", { name: "Splitwise weekend" }),
   ).toBeVisible();
 
   await openImport(page);

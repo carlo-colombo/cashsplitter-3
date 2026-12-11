@@ -40,7 +40,7 @@ test("group creation and member additions persist as append-only IndexedDB recor
   await page.reload();
   await page.getByRole("button", { name: "Back to group" }).click();
   await page.getByRole("button", { name: "Back to groups" }).click();
-  await page.getByRole("button", { name: "Open Kuwait trip" }).click();
+  await page.getByRole("button", { name: "Kuwait trip" }).click();
   await expect(
     page.getByRole("heading", { name: "Kuwait trip" }),
   ).toBeVisible();

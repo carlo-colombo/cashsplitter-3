@@ -39,9 +39,7 @@ test("moves focus to the view heading and follows browser Back and Forward", asy
   await page.goBack();
   const groupsHeading = page.getByRole("heading", { name: "Your groups" });
   await expect(groupsHeading).toBeFocused();
-  await expect(
-    page.getByRole("button", { name: "Open Route group" }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Route group" })).toBeVisible();
 
   await page.goForward();
   await expect(groupHeading).toBeFocused();
@@ -65,7 +63,7 @@ test("navigates home from the menu and the Back to groups button", async ({
     page.getByRole("heading", { name: "Your groups" }),
   ).toBeVisible();
 
-  await page.getByRole("button", { name: "Open Menu group" }).click();
+  await page.getByRole("button", { name: "Menu group" }).click();
   await expect(page.getByRole("heading", { name: "Menu group" })).toBeVisible();
   await page.getByRole("button", { name: "Back to groups" }).click();
   await expect(

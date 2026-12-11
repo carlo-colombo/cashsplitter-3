@@ -47,7 +47,7 @@ test("creates a group, adds a person, then reloads and opens the saved group", a
 
   await page.getByRole("button", { name: "Back to groups" }).click();
   await page.reload();
-  await page.getByRole("button", { name: "Open Weekend trip" }).click();
+  await page.getByRole("button", { name: "Weekend trip" }).click();
 
   await expect(
     page.getByRole("heading", { name: "Weekend trip" }),
@@ -83,12 +83,12 @@ test("defaults new groups to EUR while preserving explicitly selected currencies
 
   await page.getByRole("button", { name: "Back to groups" }).click();
   await page.reload();
-  await expect(
-    page.getByRole("button", { name: "Open USD group" }),
-  ).toContainText("USD · 1 active person");
-  await expect(
-    page.getByRole("button", { name: "Open EUR group" }),
-  ).toContainText("EUR · 1 active person");
+  await expect(page.getByRole("button", { name: "USD group" })).toContainText(
+    "USD · 1 active person",
+  );
+  await expect(page.getByRole("button", { name: "EUR group" })).toContainText(
+    "EUR · 1 active person",
+  );
 });
 
 test("creates and reopens a group offline after the shell service worker is ready", async ({
@@ -126,7 +126,7 @@ test("creates and reopens a group offline after the shell service worker is read
 
   await page.getByRole("button", { name: "Back to groups" }).click();
   await page.reload();
-  await page.getByRole("button", { name: "Open Offline weekend" }).click();
+  await page.getByRole("button", { name: "Offline weekend" }).click();
   expect(await people.locator("span").allTextContents()).toEqual(
     expect.arrayContaining(["Alex", "Sam"]),
   );

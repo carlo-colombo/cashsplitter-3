@@ -1,6 +1,6 @@
 # CashSplitter 3 — Implementation backlog
 
-**Status:** 43 tasks total: 42 `DONE` (CS3-00–CS3-17, CS3-19–CS3-42), 0 `IN_PROGRESS`, 0 `READY`, and 1 `BLOCKED` (CS3-18). CS3-18 is blocked pending a compatible upstream deploy-pages release. CS3-20 and CS3-21 ran sequentially because they shared the shell UI and styles. Task status and detailed scope live in each linked task file.
+**Status:** 44 tasks total: 42 `DONE` (CS3-00–CS3-17, CS3-19–CS3-42), 1 `IN_PROGRESS` (CS3-43), 0 `READY`, and 1 `BLOCKED` (CS3-18). CS3-18 is blocked pending a compatible upstream deploy-pages release. CS3-20 and CS3-21 ran sequentially because they shared the shell UI and styles. Task status and detailed scope live in each linked task file.
 
 ## Workflow
 
@@ -81,3 +81,4 @@
 - [CS3-40 — Delete a group](CS3-40.md)
 - [CS3-41 — Import a Splitwise CSV export as a new group](CS3-41.md)
 - [CS3-42 — Receive a Splitwise CSV from the Android share sheet](CS3-42.md)
+- [CS3-43 — Three-line group rows on the home page](CS3-43.md)

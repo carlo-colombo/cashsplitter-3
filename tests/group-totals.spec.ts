@@ -29,13 +29,19 @@ test("shows each group's total expense on the home page", async ({ page }) => {
   ).toBeVisible();
   await page.getByRole("button", { name: "Back to groups" }).click();
 
+  await expect(page.getByRole("button", { name: "Alpha trip" })).toContainText(
+    "$10.00",
+  );
+  await expect(page.getByRole("button", { name: "Beta trip" })).toContainText(
+    "$25.50",
+  );
   await expect(
-    page.getByRole("button", { name: "Open Alpha trip" }),
-  ).toContainText("$10.00");
-  await expect(
-    page.getByRole("button", { name: "Open Beta trip" }),
-  ).toContainText("$25.50");
-  await expect(
-    page.getByRole("button", { name: "Open Alpha trip" }),
+    page.getByRole("button", { name: "Alpha trip" }),
   ).not.toContainText("$25.50");
+  const alpha = page.getByRole("button", { name: "Alpha trip" });
+  await expect(alpha.locator(".group-info > strong")).toHaveText("Alpha trip");
+  await expect(alpha.locator(".group-info > span").first()).toHaveText(
+    "USD · 2 active people",
+  );
+  await expect(alpha.locator(".group-total")).toHaveText("$10.00");
 });

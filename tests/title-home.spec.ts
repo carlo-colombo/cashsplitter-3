@@ -18,29 +18,25 @@ test("returns to saved groups from the CashSplitter title by keyboard and pointe
     page.getByRole("heading", { name: "Your groups" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Open Title navigation group" }),
+    page.getByRole("button", { name: "Title navigation group" }),
   ).toBeVisible();
 
   await home.click();
   await expect(
     page.getByRole("heading", { name: "Your groups" }),
   ).toBeVisible();
-  await page
-    .getByRole("button", { name: "Open Title navigation group" })
-    .click();
+  await page.getByRole("button", { name: "Title navigation group" }).click();
   await page.getByRole("button", { name: "Back to groups" }).click();
   await expect(
-    page.getByRole("button", { name: "Open Title navigation group" }),
+    page.getByRole("button", { name: "Title navigation group" }),
   ).toBeVisible();
 
-  await page
-    .getByRole("button", { name: "Open Title navigation group" })
-    .click();
+  await page.getByRole("button", { name: "Title navigation group" }).click();
   await home.click();
   await expect(
     page.getByRole("heading", { name: "Your groups" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Open Title navigation group" }),
+    page.getByRole("button", { name: "Title navigation group" }),
   ).toBeVisible();
 });

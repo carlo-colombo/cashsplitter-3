@@ -25,7 +25,7 @@ test("receives a shared bundle into the preview and cleans it up on cancel or co
   await expect(page.getByText("Shared from Android · EUR")).toBeVisible();
   await expect(page.getByLabel("Group bundle file")).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Open Shared from Android" }),
+    page.getByRole("button", { name: "Shared from Android" }),
   ).toHaveCount(0);
 
   await page.getByRole("button", { name: "Cancel import" }).click();
@@ -36,7 +36,7 @@ test("receives a shared bundle into the preview and cleans it up on cancel or co
   ).toHaveCount(0);
   await expectInboxCount(page, 0);
   await expect(
-    page.getByRole("button", { name: "Open Shared from Android" }),
+    page.getByRole("button", { name: "Shared from Android" }),
   ).toHaveCount(0);
 
   await postSharedFile(page, {
