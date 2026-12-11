@@ -18,7 +18,7 @@ test("corrects an expense by reversing it while keeping the original in history"
   await page.getByRole("button", { name: "Post expense" }).click();
 
   const history = page.getByRole("region", { name: "Ledger history" });
-  const balances = page.getByRole("region", { name: "Balances" });
+  const balances = page.getByRole("region", { name: "People" });
   await expect(history.getByRole("listitem")).toHaveCount(1);
   await expect(balances.getByText("Alex is owed")).toBeVisible();
 
@@ -46,7 +46,7 @@ test("corrects an expense by reversing it while keeping the original in history"
   await expect(history.getByRole("listitem")).toHaveCount(2);
   await expect(history.getByText("Dinner (corrected)")).toBeVisible();
   await expect(history.getByText("Correction · reversal")).toBeVisible();
-  await expect(balances.getByText("Alex is settled")).toBeVisible();
-  await expect(balances.getByText("Blair is settled")).toBeVisible();
-  await expect(balances.getByText("Casey is settled")).toBeVisible();
+  await expect(balances.getByText("Alex settled")).toBeVisible();
+  await expect(balances.getByText("Blair settled")).toBeVisible();
+  await expect(balances.getByText("Casey settled")).toBeVisible();
 });

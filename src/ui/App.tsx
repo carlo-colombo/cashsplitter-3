@@ -25,6 +25,7 @@ import { serializeGroupBundle } from "../share/group-bundle";
 import type { GroupRepository } from "../storage/groups";
 import { ConfirmPanel } from "./ConfirmPanel";
 import { ExpensePanel } from "./ExpensePanel";
+import { memberBalanceLines } from "./member-balances";
 import { formatRoute, parseRoute, type Route } from "./routes";
 import { SettlementPanel } from "./SettlementPanel";
 import { UpdatePanel } from "./UpdatePanel";
@@ -579,6 +580,20 @@ export function App({
   const hasOutstandingBalances =
     balances?.success === true &&
     balances.value.some(({ balance }) => balance < 0);
+  const memberBalances =
+    selectedGroup && balances
+      ? memberBalanceLines(
+          selectedGroup.members,
+          balances,
+          selectedGroup.minorUnitDigits,
+          selectedGroup.currency,
+        )
+      : null;
+  const memberBalanceById = new Map(
+    memberBalances?.success
+      ? memberBalances.value.map(({ memberId, label }) => [memberId, label])
+      : [],
+  );
 
   return (
     <div class="app-shell">
@@ -879,9 +894,18 @@ export function App({
                         {member.name}
                         {member.archived ? " (archived)" : ""}
                       </span>
+                      {memberBalanceById.get(member.id) && (
+                        <span class="member-balance">
+                          {" "}
+                          {memberBalanceById.get(member.id)}
+                        </span>
+                      )}
                     </li>
                   ))}
                 </ul>
+                {memberBalances && !memberBalances.success && (
+                  <ValidationMessages messages={memberBalances.errors} />
+                )}
               </section>
               <section aria-labelledby="settle-up-entry-title">
                 <h3 id="settle-up-entry-title">Settle up</h3>

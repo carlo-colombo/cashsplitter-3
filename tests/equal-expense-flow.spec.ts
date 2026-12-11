@@ -30,7 +30,7 @@ test("previews an equal split, posts an expense, and reloads balances offline", 
   await expect(history.getByRole("listitem")).toContainText("$3.34");
 
   const balanceItems = page
-    .getByRole("region", { name: "Balances" })
+    .getByRole("region", { name: "People" })
     .getByRole("listitem");
   await expect(balanceItems).toHaveCount(3);
   expect(await zeroSumBalanceCents(await balanceItems.allTextContents())).toBe(
@@ -44,7 +44,7 @@ test("previews an equal split, posts an expense, and reloads balances offline", 
     page.getByRole("region", { name: "Ledger history" }).getByText("Dinner"),
   ).toBeVisible();
   await expect(
-    page.getByRole("region", { name: "Balances" }).getByText(/Alex is owed/),
+    page.getByRole("region", { name: "People" }).getByText(/Alex is owed/),
   ).toBeVisible();
 
   await page.evaluate(() => navigator.serviceWorker.ready);
@@ -65,7 +65,7 @@ test("previews an equal split, posts an expense, and reloads balances offline", 
   await expect(offlineHistory.getByRole("listitem")).toHaveCount(2);
   await expect(offlineHistory.getByText("Taxi")).toBeVisible();
   const offlineBalances = page
-    .getByRole("region", { name: "Balances" })
+    .getByRole("region", { name: "People" })
     .getByRole("listitem");
   await expect(offlineBalances).toHaveCount(3);
   expect(

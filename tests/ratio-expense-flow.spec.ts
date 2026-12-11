@@ -36,7 +36,7 @@ test("previews and posts a 2:1:1 ratio expense with balanced group balances", as
   await expect(postedExpense).toContainText("Blair $2.50");
   await expect(postedExpense).toContainText("Casey $2.50");
 
-  const balances = page.getByRole("region", { name: "Balances" });
+  const balances = page.getByRole("region", { name: "People" });
   await expect(balances.getByText("Alex is owed $5.00")).toBeVisible();
   await expect(balances.getByText("Blair owes $2.50")).toBeVisible();
   await expect(balances.getByText("Casey owes $2.50")).toBeVisible();

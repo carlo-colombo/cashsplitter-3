@@ -17,7 +17,7 @@ test("posts partial and full repayments without changing expense history", async
   await page.getByLabel("Paid by").selectOption({ label: "Alex" });
   await page.getByRole("button", { name: "Post expense" }).click();
 
-  const balances = page.getByRole("region", { name: "Balances" });
+  const balances = page.getByRole("region", { name: "People" });
   await expect(balances.getByText("Alex is owed $5.00")).toBeVisible();
   await expect(balances.getByText("Blair owes $5.00")).toBeVisible();
 
@@ -61,8 +61,8 @@ test("posts partial and full repayments without changing expense history", async
   await page.getByRole("button", { name: "Settle up" }).click();
   await page.getByLabel("Settlement amount (USD)").fill("3.00");
   await page.getByRole("button", { name: "Post settlement" }).click();
-  await expect(balances.getByText("Alex is settled")).toBeVisible();
-  await expect(balances.getByText("Blair is settled")).toBeVisible();
+  await expect(balances.getByText("Alex settled")).toBeVisible();
+  await expect(balances.getByText("Blair settled")).toBeVisible();
   await expect(history.getByRole("listitem")).toHaveCount(3);
   await expect(history.getByText("Dinner")).toBeVisible();
   await expect(history.getByText("Blair paid Alex $3.00")).toBeVisible();

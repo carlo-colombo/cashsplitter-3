@@ -32,7 +32,7 @@ test("previews and posts an equal split for only selected group members", async 
   await expect(postedExpense).toContainText("Blair");
   await expect(postedExpense).not.toContainText("Casey");
 
-  const balances = page.getByRole("region", { name: "Balances" });
-  await expect(balances.getByText("Casey is settled")).toBeVisible();
+  const balances = page.getByRole("region", { name: "People" });
+  await expect(balances.getByText("Casey settled")).toBeVisible();
   await expect(balances.getByRole("listitem")).toHaveCount(3);
 });
