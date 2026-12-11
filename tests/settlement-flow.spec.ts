@@ -21,6 +21,8 @@ test("posts partial and full repayments without changing expense history", async
   await expect(balances.getByText("Alex is owed $5.00")).toBeVisible();
   await expect(balances.getByText("Blair owes $5.00")).toBeVisible();
 
+  await page.getByRole("button", { name: "Settle up" }).click();
+  await expect(page.getByRole("heading", { name: "Settle up" })).toBeFocused();
   await page.getByLabel("Debtor").selectOption({
     label: "Blair owes $5.00",
   });
@@ -28,6 +30,10 @@ test("posts partial and full repayments without changing expense history", async
   await expect(page.getByLabel("Settlement amount (USD)")).toHaveValue("5.00");
   await page.getByLabel("Settlement amount (USD)").fill("2.00");
   await page.getByRole("button", { name: "Post settlement" }).click();
+
+  await expect(
+    page.getByRole("heading", { name: "Settlement weekend" }),
+  ).toBeVisible();
   await expect(balances.getByText("Alex is owed $3.00")).toBeVisible();
   await expect(balances.getByText("Blair owes $3.00")).toBeVisible();
 
@@ -40,14 +46,19 @@ test("posts partial and full repayments without changing expense history", async
   await expect(dinnerEntry).toContainText("Alex $5.00");
   await expect(dinnerEntry).toContainText("Blair $5.00");
 
+  await page.getByRole("button", { name: "Settle up" }).click();
   await page.getByLabel("Settlement amount (USD)").fill("3.01");
   await page.getByRole("button", { name: "Post settlement" }).click();
   await expect(page.getByRole("alert")).toContainText(
     "The settlement cannot exceed the debtor's outstanding balance.",
   );
+  await expect(page.getByLabel("Settlement amount (USD)")).toHaveValue("3.01");
+
+  await page.getByRole("button", { name: "Back to group" }).click();
   await expect(history.getByRole("listitem")).toHaveCount(2);
   await expect(balances.getByText("Blair owes $3.00")).toBeVisible();
 
+  await page.getByRole("button", { name: "Settle up" }).click();
   await page.getByLabel("Settlement amount (USD)").fill("3.00");
   await page.getByRole("button", { name: "Post settlement" }).click();
   await expect(balances.getByText("Alex is settled")).toBeVisible();
@@ -55,6 +66,9 @@ test("posts partial and full repayments without changing expense history", async
   await expect(history.getByRole("listitem")).toHaveCount(3);
   await expect(history.getByText("Dinner")).toBeVisible();
   await expect(history.getByText("Blair paid Alex $3.00")).toBeVisible();
+  await expect(
+    page.getByText("No outstanding balances to settle."),
+  ).toBeVisible();
 });
 
 test("does not allow paying a creditor more than their positive balance", async ({
@@ -79,6 +93,7 @@ test("does not allow paying a creditor more than their positive balance", async 
   const ledger = page.getByRole("region", { name: "Ledger history" });
   await expect(ledger.getByRole("listitem")).toHaveCount(2);
 
+  await page.getByRole("button", { name: "Settle up" }).click();
   const debtor = page.getByLabel("Debtor", { exact: true });
   const blairOption = debtor
     .locator("option")
@@ -94,6 +109,8 @@ test("does not allow paying a creditor more than their positive balance", async 
   await expect(page.getByRole("alert")).toContainText(
     "The settlement cannot exceed the creditor's outstanding balance.",
   );
+
+  await page.getByRole("button", { name: "Back to group" }).click();
   await expect(
     page.getByRole("region", { name: "Ledger history" }).getByRole("listitem"),
   ).toHaveCount(2);

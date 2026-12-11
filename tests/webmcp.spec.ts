@@ -1435,6 +1435,7 @@ test("keeps the manual group flow usable when document.modelContext is absent", 
       .getByRole("region", { name: "Ledger history" })
       .getByText("Custom dinner"),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Settle up" }).click();
   await page.getByLabel("Creditor").selectOption({ label: "Alex" });
   await page.getByLabel("Settlement amount (EUR)").fill("1.00");
   await page.getByRole("button", { name: "Post settlement" }).click();

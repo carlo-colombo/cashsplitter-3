@@ -17,7 +17,7 @@ import {
   type ModelContextRegistrar,
   registerWebMcpTools,
 } from "../application/webmcp";
-import type { LedgerRecord } from "../domain/expenses";
+import { type LedgerRecord, projectExpenseBalances } from "../domain/expenses";
 import type { GroupSummary, RecordFactories } from "../domain/groups";
 import type { ShareInbox } from "../pwa/share-inbox";
 import type { UpdateToolActions } from "../pwa/update-actions";
@@ -26,6 +26,7 @@ import type { GroupRepository } from "../storage/groups";
 import { ConfirmPanel } from "./ConfirmPanel";
 import { ExpensePanel } from "./ExpensePanel";
 import { formatRoute, parseRoute, type Route } from "./routes";
+import { SettlementPanel } from "./SettlementPanel";
 import { UpdatePanel } from "./UpdatePanel";
 
 export function App({
@@ -69,6 +70,7 @@ export function App({
   const groupsHeadingRef = useRef<HTMLHeadingElement>(null);
   const groupHeadingRef = useRef<HTMLHeadingElement>(null);
   const manageHeadingRef = useRef<HTMLHeadingElement>(null);
+  const settlementHeadingRef = useRef<HTMLHeadingElement>(null);
   const importHeadingRef = useRef<HTMLHeadingElement>(null);
   const updatesHeadingRef = useRef<HTMLHeadingElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -121,7 +123,9 @@ export function App({
       route.name === "group"
         ? route.section === "manage"
           ? manageHeadingRef
-          : groupHeadingRef
+          : route.section === "settlement"
+            ? settlementHeadingRef
+            : groupHeadingRef
         : route.name === "import"
           ? importHeadingRef
           : route.name === "updates"
@@ -561,6 +565,20 @@ export function App({
     route.name === "group" &&
     route.section === "manage" &&
     selectedGroup !== undefined;
+  const showingSettlement =
+    route.name === "group" &&
+    route.section === "settlement" &&
+    selectedGroup !== undefined;
+  const balances = selectedGroup
+    ? projectExpenseBalances(
+        ledgerGroupId === selectedGroup.id ? ledgerRecords : [],
+        selectedGroup.id,
+        selectedGroup.members,
+      )
+    : null;
+  const hasOutstandingBalances =
+    balances?.success === true &&
+    balances.value.some(({ balance }) => balance < 0);
 
   return (
     <div class="app-shell">
@@ -651,9 +669,11 @@ export function App({
               ? "import-title"
               : showingManage
                 ? "manage-title"
-                : selectedGroup
-                  ? "group-title"
-                  : "groups-title"
+                : showingSettlement
+                  ? "settle-up-title"
+                  : selectedGroup
+                    ? "group-title"
+                    : "groups-title"
           }
           hidden={route.name === "updates"}
         >
@@ -790,6 +810,53 @@ export function App({
                 </p>
               )}
             </>
+          ) : showingSettlement && selectedGroup ? (
+            <>
+              <button
+                class="secondary-button back-button"
+                type="button"
+                onClick={() =>
+                  navigate({
+                    name: "group",
+                    groupId: selectedGroup.id,
+                    section: null,
+                  })
+                }
+              >
+                Back to group
+              </button>
+              <h2 id="settle-up-title" ref={settlementHeadingRef} tabIndex={-1}>
+                Settle up
+              </h2>
+              <p class="group-currency">
+                {selectedGroup.name} · {selectedGroup.currency}
+              </p>
+              <SettlementPanel
+                key={selectedGroup.id}
+                group={selectedGroup}
+                ledgerRecords={
+                  ledgerGroupId === selectedGroup.id ? ledgerRecords : []
+                }
+                repository={repository}
+                onPosted={async () => {
+                  const savedRecords = await repository.listLedgerRecords(
+                    selectedGroup.id,
+                  );
+                  setLedgerRecords(savedRecords);
+                  setLedgerGroupId(selectedGroup.id);
+                  navigate({
+                    name: "group",
+                    groupId: selectedGroup.id,
+                    section: null,
+                  });
+                }}
+              />
+              {saveError && (
+                <p class="error-message" role="alert">
+                  {saveError}
+                </p>
+              )}
+            </>
           ) : selectedGroup ? (
             <>
               <button
@@ -815,6 +882,25 @@ export function App({
                     </li>
                   ))}
                 </ul>
+              </section>
+              <section aria-labelledby="settle-up-entry-title">
+                <h3 id="settle-up-entry-title">Settle up</h3>
+                {hasOutstandingBalances ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate({
+                        name: "group",
+                        groupId: selectedGroup.id,
+                        section: "settlement",
+                      })
+                    }
+                  >
+                    Settle up
+                  </button>
+                ) : (
+                  <p class="empty-state">No outstanding balances to settle.</p>
+                )}
               </section>
               <ExpensePanel
                 key={selectedGroup.id}
