@@ -34,6 +34,19 @@ test("archives a member, settles their balance, and restores the same history id
   await expect(
     page.getByRole("button", { name: "Restore Blair" }),
   ).toBeVisible();
+  const managePeople = page.getByRole("region", { name: "People" });
+  const restoreButton = page.getByRole("button", { name: "Restore Blair" });
+  const blairRow = managePeople
+    .getByRole("listitem")
+    .filter({ has: restoreButton });
+  const buttonOnTheRight = await blairRow.evaluate((row) => {
+    const button = row.querySelector("button");
+    if (!button) return false;
+    const rowRect = row.getBoundingClientRect();
+    const buttonRect = button.getBoundingClientRect();
+    return buttonRect.right > rowRect.left + rowRect.width * 0.75;
+  });
+  expect(buttonOnTheRight).toBe(true);
   await page.getByRole("button", { name: "Back to group" }).click();
   await expect(page.getByLabel("Paid by").locator("option")).toHaveCount(1);
   await expect(

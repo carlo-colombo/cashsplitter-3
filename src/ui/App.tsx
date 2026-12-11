@@ -819,7 +819,7 @@ export function App({
               </section>
               <section aria-labelledby="manage-people-title">
                 <h3 id="manage-people-title">People</h3>
-                <ul class="member-list">
+                <ul class="member-list member-list--actions">
                   {selectedGroup.members.map((member) => (
                     <li key={member.id}>
                       <span>
