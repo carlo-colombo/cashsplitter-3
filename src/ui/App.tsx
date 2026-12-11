@@ -1004,6 +1004,12 @@ export function App({
               >
                 Back to groups
               </button>
+              <img
+                class="avatar avatar--group-hero"
+                src={avatarDataUri("group", selectedGroup.id)}
+                alt=""
+                aria-hidden="true"
+              />
               <h2 id="group-title" ref={groupHeadingRef} tabIndex={-1}>
                 {selectedGroup.name}
               </h2>

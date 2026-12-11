@@ -298,6 +298,13 @@ h1 {
   margin-right: 0.35rem;
 }
 
+.avatar--group-hero {
+  display: block;
+  width: 5rem;
+  height: 5rem;
+  margin: 0 auto 0.5rem;
+}
+
 .member-list li {
   padding: 0.35rem 0.5rem;
   border-bottom: 1px solid rgb(73 64 120 / 15%);

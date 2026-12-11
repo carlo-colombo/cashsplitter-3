@@ -35,6 +35,9 @@ test("renders distinct decorative avatars for groups and people", async ({
   }
 
   await page.getByRole("button", { name: "Open Avatar trip" }).click();
+  const groupHero = page.locator(".avatar--group-hero");
+  await expect(groupHero).toHaveCount(1);
+  await expect(groupHero).toBeVisible();
   const peopleAvatars = page
     .getByRole("region", { name: "People" })
     .locator("img.avatar");
