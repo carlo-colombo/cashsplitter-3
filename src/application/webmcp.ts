@@ -48,6 +48,10 @@ import {
 } from "./groups";
 import { previewPendingImportCommand } from "./pending-import";
 import { postSettlementCommand } from "./settlements";
+import {
+  confirmSplitwiseImportCommand,
+  previewSplitwiseImportCommand,
+} from "./splitwise-import";
 
 type JsonSchema = Record<string, unknown>;
 type ToolAnnotations = {
@@ -198,6 +202,60 @@ const groupImportPreviewOutput = {
   },
   required: ["groupId", "groupName", "currency", "people", "records"],
   additionalProperties: false,
+};
+
+const splitwiseImportPreviewOutput = {
+  type: "object",
+  properties: {
+    groupId: { type: "string" },
+    groupName: { type: "string" },
+    currency: { type: "string" },
+    members: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { id: { type: "string" }, name: { type: "string" } },
+        required: ["id", "name"],
+        additionalProperties: false,
+      },
+    },
+    expenses: { type: "array", items: { $ref: "#/$defs/record" } },
+    settlements: { type: "array", items: { $ref: "#/$defs/record" } },
+    balances: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          memberId: { type: "string" },
+          name: { type: "string" },
+          label: { type: "string" },
+        },
+        required: ["memberId", "name", "label"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: [
+    "groupId",
+    "groupName",
+    "currency",
+    "members",
+    "expenses",
+    "settlements",
+    "balances",
+  ],
+  additionalProperties: false,
+  $defs: {
+    record: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        summary: { type: "string" },
+      },
+      required: ["id", "summary"],
+      additionalProperties: false,
+    },
+  },
 };
 
 const pendingImportPreviewOutput = {
@@ -969,6 +1027,79 @@ function createWebMcpTools(dependencies: WebMcpDependencies): Tool[] {
   });
 
   register({
+    name: "preview_splitwise_import",
+    title: "Preview a Splitwise import",
+    description:
+      "Validate an untrusted Splitwise CSV export and preview its people, expenses, settlements, and resulting balances without changing saved data.",
+    inputSchema: {
+      type: "object",
+      properties: { csv: { type: "string", minLength: 1 } },
+      required: ["csv"],
+      additionalProperties: false,
+    },
+    outputSchema: splitwiseImportPreviewOutput,
+    annotations: { readOnlyHint: true, untrustedContentHint: true },
+    execute: async (input) => {
+      const result = await previewSplitwiseImportCommand(
+        dependencies.repository,
+        parseSplitwiseCsvInput(input).csv,
+      );
+      if (!result.success) throw new Error(result.errors.join(" "));
+      return result.value;
+    },
+  });
+
+  register({
+    name: "confirm_splitwise_import",
+    title: "Confirm a Splitwise import",
+    description:
+      "Import a validated Splitwise CSV export as a new group after showing its group, people, and records for explicit confirmation.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        csv: { type: "string", minLength: 1 },
+        groupName: { type: "string", minLength: 1 },
+      },
+      required: ["csv"],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["imported", "cancelled"] },
+        groupId: { type: "string" },
+      },
+      required: ["status"],
+      additionalProperties: false,
+    },
+    annotations: { consequentialHint: true, untrustedContentHint: true },
+    execute: async (input) => {
+      const { csv, groupName } = parseSplitwiseCsvInput(input);
+      const preview = await previewSplitwiseImportCommand(
+        dependencies.repository,
+        csv,
+      );
+      if (!preview.success) throw new Error(preview.errors.join(" "));
+      const name = groupName ?? preview.value.groupName;
+      const people = preview.value.members.length;
+      if (
+        !dependencies.confirm(
+          `Import untrusted Splitwise group “${name}” (${preview.value.currency}) with ${people} ${people === 1 ? "person" : "people"}, ${preview.value.expenses.length} expenses, and ${preview.value.settlements.length} settlements?`,
+        )
+      ) {
+        return { status: "cancelled" };
+      }
+      const result = await confirmSplitwiseImportCommand(
+        dependencies.repository,
+        csv,
+        name,
+      );
+      if (!result.success) throw new Error(result.errors.join(" "));
+      return { status: "imported", groupId: result.value.groupId };
+    },
+  });
+
+  register({
     name: "export_group_bundle",
     title: "Export a group bundle",
     description:
@@ -1486,6 +1617,22 @@ function parseGroupBundleInput(input: Record<string, unknown>): string {
     throw new Error("Provide a group bundle to preview or import.");
   }
   return input.bundle;
+}
+
+function parseSplitwiseCsvInput(input: Record<string, unknown>): {
+  csv: string;
+  groupName?: string;
+} {
+  if (typeof input.csv !== "string" || !input.csv.trim()) {
+    throw new Error("Provide a Splitwise CSV export.");
+  }
+  return {
+    csv: input.csv,
+    groupName:
+      typeof input.groupName === "string" && input.groupName.trim()
+        ? input.groupName.trim()
+        : undefined,
+  };
 }
 
 function parseGroupId(input: Record<string, unknown>): string {
