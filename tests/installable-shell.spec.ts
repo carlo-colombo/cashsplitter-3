@@ -64,7 +64,7 @@ test("loads the installable shell at the Pages base path and offline", async ({
       files: [
         {
           name: "files",
-          accept: ["application/json", ".json"],
+          accept: ["application/json", ".json", "text/csv", ".csv"],
         },
       ],
     },

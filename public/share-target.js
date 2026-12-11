@@ -19,6 +19,9 @@ async function receiveSharedFiles(request) {
     if (files.length === 0) {
       return shareTargetRedirect("share-error", "missing-file");
     }
+    if (!files.every(isSupportedFile)) {
+      return shareTargetRedirect("share-error", "unsupported-file");
+    }
 
     const id = crypto.randomUUID();
     const database = await openInboxDatabase();
@@ -39,6 +42,14 @@ async function receiveSharedFiles(request) {
   } catch {
     return shareTargetRedirect("share-error", "receive-failed");
   }
+}
+
+function isSupportedFile(file) {
+  return (
+    file.type === "application/json" ||
+    file.type === "text/csv" ||
+    /\.(json|csv)$/i.test(file.name)
+  );
 }
 
 function openInboxDatabase() {
