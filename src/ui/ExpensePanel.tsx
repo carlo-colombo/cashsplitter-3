@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import {
   postCustomSplitCommand,
   postExpenseCorrectionCommand,
@@ -55,7 +55,10 @@ export function ExpensePanel({
   const [saving, setSaving] = useState(false);
   const [debtorId, setDebtorId] = useState("");
   const [creditorId, setCreditorId] = useState("");
-  const [settlementAmount, setSettlementAmount] = useState("");
+  const [settlementDraft, setSettlementDraft] = useState<{
+    key: string;
+    value: string;
+  } | null>(null);
   const [settlementErrors, setSettlementErrors] = useState<string[]>([]);
   const [settlementSaveError, setSettlementSaveError] = useState("");
   const [settlementSaving, setSettlementSaving] = useState(false);
@@ -154,9 +157,11 @@ export function ExpensePanel({
           group.minorUnitDigits,
         )
       : "";
-  useEffect(() => {
-    setSettlementAmount(suggestedSettlementAmount);
-  }, [suggestedSettlementAmount]);
+  const settlementSelectionKey = `${selectedDebtorId}:${selectedCreditorId}`;
+  const settlementAmount =
+    settlementDraft?.key === settlementSelectionKey
+      ? settlementDraft.value
+      : suggestedSettlementAmount;
 
   async function handleSubmit(
     event: SubmitEvent & { currentTarget: HTMLFormElement },
@@ -291,7 +296,7 @@ export function ExpensePanel({
       }
       if ("cancelled" in result) return;
       await onPosted();
-      setSettlementAmount("");
+      setSettlementDraft(null);
     } catch (error) {
       setSettlementSaveError(
         errorMessage(error, "Could not save this settlement."),
@@ -749,7 +754,10 @@ export function ExpensePanel({
               value={settlementAmount}
               required
               onInput={(event) =>
-                setSettlementAmount(event.currentTarget.value)
+                setSettlementDraft({
+                  key: settlementSelectionKey,
+                  value: event.currentTarget.value,
+                })
               }
             />
             <p class="form-help">
