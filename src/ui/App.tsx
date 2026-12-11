@@ -33,7 +33,7 @@ import { avatarDataUri } from "./avatars";
 import { ConfirmPanel } from "./ConfirmPanel";
 import { CorrectionPanel } from "./CorrectionPanel";
 import { ExpensePanel } from "./ExpensePanel";
-import { memberBalanceLines } from "./member-balances";
+import { balanceKind, memberBalanceLines } from "./member-balances";
 import { formatRoute, parseRoute, type Route } from "./routes";
 import { SettlementPanel } from "./SettlementPanel";
 import { UpdatePanel } from "./UpdatePanel";
@@ -644,6 +644,14 @@ export function App({
       ? memberBalances.value.map(({ memberId, label }) => [memberId, label])
       : [],
   );
+  const memberBalanceKindById = new Map(
+    balances?.success
+      ? balances.value.map(({ memberId, balance }) => [
+          memberId,
+          balanceKind(balance),
+        ])
+      : [],
+  );
 
   return (
     <div class="app-shell">
@@ -1010,7 +1018,7 @@ export function App({
               <p class="group-currency">Currency: {selectedGroup.currency}</p>
               <section aria-labelledby="people-title">
                 <h3 id="people-title">People</h3>
-                <ul class="member-list">
+                <ul class="member-list member-balance-list">
                   {selectedGroup.members.map((member) => (
                     <li key={member.id}>
                       <span>
@@ -1024,7 +1032,9 @@ export function App({
                         {member.archived ? " (archived)" : ""}
                       </span>
                       {memberBalanceById.get(member.id) && (
-                        <span class="member-balance">
+                        <span
+                          class={`member-balance member-balance--${memberBalanceKindById.get(member.id) ?? "settled"}`}
+                        >
                           {" "}
                           {memberBalanceById.get(member.id)}
                         </span>

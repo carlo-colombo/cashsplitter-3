@@ -14,6 +14,11 @@ test("shows each member's balance beside their name and never leaks another grou
 
   const people = page.getByRole("region", { name: "People" });
   await expect(people.getByText("Alex settled")).toBeVisible();
+  await expect(
+    people
+      .locator("li", { hasText: "Alex settled" })
+      .locator(".member-balance"),
+  ).toHaveClass(/member-balance--settled/);
   await expect(people.getByText("Blair settled")).toBeVisible();
 
   await page.getByLabel("Description").fill("Dinner");
@@ -21,7 +26,17 @@ test("shows each member's balance beside their name and never leaks another grou
   await page.getByLabel("Paid by").selectOption({ label: "Alex" });
   await page.getByRole("button", { name: "Post expense" }).click();
   await expect(people.getByText("Alex is owed $5.00")).toBeVisible();
+  await expect(
+    people
+      .locator("li", { hasText: "Alex is owed $5.00" })
+      .locator(".member-balance"),
+  ).toHaveClass(/member-balance--credit/);
   await expect(people.getByText("Blair owes $5.00")).toBeVisible();
+  await expect(
+    people
+      .locator("li", { hasText: "Blair owes $5.00" })
+      .locator(".member-balance"),
+  ).toHaveClass(/member-balance--debit/);
 
   await page.getByRole("button", { name: "Back to groups" }).click();
   await page.getByLabel("Group name").fill("Quiet group");
