@@ -441,6 +441,10 @@ h1 {
   font-size: 0.9rem;
 }
 
+.expense-history .avatar {
+  margin-right: 0.25rem;
+}
+
 .group-form button,
 .share-preview button,
 .secondary-button {
