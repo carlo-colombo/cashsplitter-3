@@ -477,6 +477,8 @@ h1 {
 }
 
 .site-footer {
+  display: grid;
+  gap: 0.25rem;
   padding-block: 1rem 1.5rem;
   color: var(--muted-ink);
   font-size: 0.875rem;
@@ -484,6 +486,26 @@ h1 {
 
 .site-footer p {
   margin: 0;
+}
+
+.site-footer a,
+.about a {
+  color: var(--accent);
+}
+
+.about p {
+  margin: 0;
+}
+
+.about h4 {
+  margin: 0.5rem 0 0;
+  font-size: 1rem;
+}
+
+.about .license-list {
+  margin: 0;
+  padding-left: 1.25rem;
+  color: var(--muted-ink);
 }
 
 .update-panel {
