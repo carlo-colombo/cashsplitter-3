@@ -23,6 +23,7 @@ import type { ShareInbox } from "../pwa/share-inbox";
 import type { UpdateToolActions } from "../pwa/update-actions";
 import { serializeGroupBundle } from "../share/group-bundle";
 import type { GroupRepository } from "../storage/groups";
+import { avatarDataUri } from "./avatars";
 import { ConfirmPanel } from "./ConfirmPanel";
 import { CorrectionPanel } from "./CorrectionPanel";
 import { ExpensePanel } from "./ExpensePanel";
@@ -776,6 +777,12 @@ export function App({
                   {selectedGroup.members.map((member) => (
                     <li key={member.id}>
                       <span>
+                        <img
+                          class="avatar"
+                          src={avatarDataUri("person", member.id)}
+                          alt=""
+                          aria-hidden="true"
+                        />
                         {member.name}
                         {member.archived ? " (archived)" : ""}
                       </span>
@@ -961,6 +968,12 @@ export function App({
                   {selectedGroup.members.map((member) => (
                     <li key={member.id}>
                       <span>
+                        <img
+                          class="avatar"
+                          src={avatarDataUri("person", member.id)}
+                          alt=""
+                          aria-hidden="true"
+                        />
                         {member.name}
                         {member.archived ? " (archived)" : ""}
                       </span>
@@ -1067,7 +1080,15 @@ export function App({
                           setSaveError("");
                         }}
                       >
-                        <strong>{group.name}</strong>
+                        <span class="group-name">
+                          <img
+                            class="avatar"
+                            src={avatarDataUri("group", group.id)}
+                            alt=""
+                            aria-hidden="true"
+                          />
+                          <strong>{group.name}</strong>
+                        </span>
                         <span>
                           {group.currency} ·{" "}
                           {

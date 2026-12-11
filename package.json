@@ -20,6 +20,8 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@dicebear/core": "11.2.0",
+    "@dicebear/styles": "11.2.0",
     "preact": "11.3.0"
   },
   "devDependencies": {
