@@ -1,3 +1,4 @@
+import { Fragment } from "preact";
 import { useState } from "preact/hooks";
 import {
   postCustomSplitCommand,
@@ -23,6 +24,7 @@ import type {
   Validation,
 } from "../domain/groups";
 import type { GroupRepository } from "../storage/groups";
+import { avatarDataUri } from "./avatars";
 
 export function ExpensePanel({
   group,
@@ -497,13 +499,23 @@ export function ExpensePanel({
                       record.currency,
                     )}{" "}
                     · {record.date} · Paid by{" "}
-                    {expensePayerContributions(record)
-                      .map(({ memberId, amount }) =>
-                        expensePayerContributions(record).length === 1
-                          ? names.get(memberId)
-                          : `${names.get(memberId)} ${formatMinorUnits(amount, record.minorUnitDigits, record.currency)}`,
-                      )
-                      .join(", ")}
+                    {expensePayerContributions(record).map(
+                      ({ memberId, amount }, index) => (
+                        <Fragment key={memberId}>
+                          {index > 0 ? ", " : ""}
+                          <img
+                            class="avatar"
+                            src={avatarDataUri("person", memberId)}
+                            alt=""
+                            aria-hidden="true"
+                          />
+                          {names.get(memberId)}
+                          {expensePayerContributions(record).length === 1
+                            ? ""
+                            : ` ${formatMinorUnits(amount, record.minorUnitDigits, record.currency)}`}
+                        </Fragment>
+                      ),
+                    )}
                   </span>
                   <span>
                     Shares:{" "}
@@ -548,7 +560,19 @@ export function ExpensePanel({
                 <li key={record.id}>
                   <strong>Settlement</strong>
                   <span>
+                    <img
+                      class="avatar"
+                      src={avatarDataUri("person", record.debtorId)}
+                      alt=""
+                      aria-hidden="true"
+                    />
                     {names.get(record.debtorId)} paid{" "}
+                    <img
+                      class="avatar"
+                      src={avatarDataUri("person", record.creditorId)}
+                      alt=""
+                      aria-hidden="true"
+                    />
                     {names.get(record.creditorId)}{" "}
                     {formatMinorUnits(
                       record.amount,
