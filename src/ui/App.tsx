@@ -44,6 +44,7 @@ export function App({
   const [routeMessage, setRouteMessage] = useState("");
   const [pageTitle, setPageTitle] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [updateReady, setUpdateReady] = useState(false);
   const [ledgerRecords, setLedgerRecords] = useState<LedgerRecord[]>([]);
   const [ledgerGroupId, setLedgerGroupId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -69,6 +70,7 @@ export function App({
   const groupHeadingRef = useRef<HTMLHeadingElement>(null);
   const manageHeadingRef = useRef<HTMLHeadingElement>(null);
   const importHeadingRef = useRef<HTMLHeadingElement>(null);
+  const updatesHeadingRef = useRef<HTMLHeadingElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const previousRouteKey = useRef<string | null>(null);
   const updateActions = useRef<UpdateToolActions | null>(null);
@@ -122,7 +124,9 @@ export function App({
           : groupHeadingRef
         : route.name === "import"
           ? importHeadingRef
-          : groupsHeadingRef;
+          : route.name === "updates"
+            ? updatesHeadingRef
+            : groupsHeadingRef;
     headingRef.current?.focus();
   }, [route, loading]);
 
@@ -132,7 +136,9 @@ export function App({
         ? (selectedGroup?.name ?? "Group")
         : route.name === "import"
           ? "Import a group"
-          : "Your groups";
+          : route.name === "updates"
+            ? "App updates"
+            : "Your groups";
     document.title = `${title} — CashSplitter`;
     setPageTitle(title);
   }, [route, selectedGroup?.name]);
@@ -571,12 +577,13 @@ export function App({
           ref={menuButtonRef}
           class="menu-button"
           type="button"
-          aria-label="Menu"
+          aria-label={updateReady ? "Menu, app update ready" : "Menu"}
           aria-expanded={menuOpen}
           aria-controls="app-menu"
           onClick={() => setMenuOpen((open) => !open)}
         >
           <span aria-hidden="true">☰</span>
+          {updateReady && <span class="attention-dot" aria-hidden="true" />}
         </button>
         <nav
           id="app-menu"
@@ -604,8 +611,14 @@ export function App({
           <button type="button" onClick={() => navigate({ name: "import" })}>
             Import a group
           </button>
-          <button type="button" aria-disabled="true">
+          <button type="button" onClick={() => navigate({ name: "updates" })}>
             App updates
+            {updateReady && (
+              <>
+                <span class="attention-dot" aria-hidden="true" />
+                <span class="visually-hidden"> (update ready)</span>
+              </>
+            )}
           </button>
         </nav>
       </header>
@@ -613,9 +626,16 @@ export function App({
         {pageTitle}
       </p>
       <main class="main-content">
+        <UpdatePanel
+          actionsRef={updateActions}
+          onReadyChange={setUpdateReady}
+          headingRef={updatesHeadingRef}
+          hidden={route.name !== "updates"}
+        />
         <section
           class={`welcome${compactWelcome || selectedGroupId !== null ? " welcome--compact" : ""}`}
           aria-labelledby="welcome-title"
+          hidden={route.name === "updates"}
         >
           <p class="eyebrow">PRIVATE · OFFLINE-FIRST</p>
           <h1 id="welcome-title">Shared expenses, clearly accounted for.</h1>
@@ -635,6 +655,7 @@ export function App({
                   ? "group-title"
                   : "groups-title"
           }
+          hidden={route.name === "updates"}
         >
           {showingImport ? (
             <h2 id="import-title" ref={importHeadingRef} tabIndex={-1}>
@@ -1023,7 +1044,6 @@ export function App({
         </section>
       </main>
       <footer class="site-footer">
-        <UpdatePanel actionsRef={updateActions} />
         <p>No account or cloud sync.</p>
       </footer>
     </div>

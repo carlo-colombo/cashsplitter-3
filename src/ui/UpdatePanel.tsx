@@ -22,8 +22,14 @@ const INSTALL_TIMEOUT_MS = 30_000;
 
 export function UpdatePanel({
   actionsRef,
+  onReadyChange,
+  headingRef,
+  hidden = false,
 }: {
   actionsRef: UpdateToolActionsRef;
+  onReadyChange?: (ready: boolean) => void;
+  headingRef?: { current: HTMLHeadingElement | null };
+  hidden?: boolean;
 }) {
   const [status, setStatus] = useState<UpdateStatus>("idle");
   const [deployedVersion, setDeployedVersion] = useState<number | null>(null);
@@ -202,12 +208,22 @@ export function UpdatePanel({
     };
   }, [actionsRef]);
 
+  useEffect(() => {
+    onReadyChange?.(readyWorker !== null);
+  }, [readyWorker, onReadyChange]);
+
   const checking = status === "checking";
   const busy = checking || status === "applying";
 
   return (
-    <section class="update-panel" aria-labelledby="updates-title">
-      <h2 id="updates-title">App updates</h2>
+    <section
+      class="update-panel"
+      aria-labelledby="updates-title"
+      hidden={hidden}
+    >
+      <h2 id="updates-title" ref={headingRef} tabIndex={-1}>
+        App updates
+      </h2>
       <p class="app-version" data-app-version={appVersion}>
         Current version: v{appVersion}
       </p>
