@@ -11,6 +11,7 @@ import {
   addMemberCommand,
   changeMemberStatusCommand,
   createGroupCommand,
+  deleteGroupCommand,
 } from "../application/groups";
 import { previewPendingImportCommand } from "../application/pending-import";
 import {
@@ -107,6 +108,8 @@ export function App({
     member: GroupSummary["members"][number];
     status: "active" | "archived";
   } | null>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     if (route.name !== "groups") {
@@ -592,6 +595,27 @@ export function App({
     }
   }
 
+  async function applyDeleteGroup() {
+    if (!selectedGroup) return;
+    setDeleting(true);
+    setSaveError("");
+    try {
+      const result = await deleteGroupCommand(repository, selectedGroup.id);
+      if (!result.success) {
+        setSaveError(result.errors.join(" "));
+        return;
+      }
+      if ("cancelled" in result) return;
+      setDeleteConfirm(false);
+      setGroups(await repository.listGroups());
+      navigateHome();
+    } catch (error) {
+      setSaveError(errorMessage(error, "Could not delete this group."));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   async function handleAddMember(
     event: SubmitEvent & { currentTarget: HTMLFormElement },
   ) {
@@ -941,6 +965,46 @@ export function App({
                   <button type="submit">Add person</button>
                   <ValidationMessages messages={memberErrors} />
                 </form>
+              </section>
+              <section aria-labelledby="manage-danger-title">
+                <h3 id="manage-danger-title">Delete this group</h3>
+                {ledgerGroupId === selectedGroup.id ? (
+                  deleteConfirm ? (
+                    <ConfirmPanel
+                      titleId="delete-group-confirm-title"
+                      title="Delete this group?"
+                      confirmLabel="Delete group"
+                      busy={deleting}
+                      onConfirm={() => void applyDeleteGroup()}
+                      onCancel={() => setDeleteConfirm(false)}
+                    >
+                      <p>
+                        Deleting “{selectedGroup.name}” removes its people and
+                        its whole ledger history from this device. There is no
+                        undo; an exported bundle is the only copy afterwards.
+                      </p>
+                      <button
+                        class="secondary-button"
+                        type="button"
+                        disabled={deleting}
+                        onClick={() => void handleExportGroup("download")}
+                      >
+                        Export bundle first
+                      </button>
+                    </ConfirmPanel>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setDeleteConfirm(true)}
+                    >
+                      Delete group
+                    </button>
+                  )
+                ) : (
+                  <p class="form-help">
+                    Deleting is unavailable until this group's records load.
+                  </p>
+                )}
               </section>
               {saveError && (
                 <p class="error-message" role="alert">

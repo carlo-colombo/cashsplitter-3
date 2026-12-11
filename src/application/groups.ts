@@ -69,6 +69,24 @@ export async function changeMemberStatusCommand(
   return { success: true, value: undefined };
 }
 
+export async function deleteGroupCommand(
+  repository: GroupRepository,
+  groupId: string,
+  confirm?: (group: GroupSummary) => boolean,
+): Promise<CommandResult<void>> {
+  const group = (await repository.listGroups()).find(
+    (candidate) => candidate.id === groupId,
+  );
+  if (!group) {
+    return { success: false, errors: ["Choose a saved group."] };
+  }
+  if (confirm && !confirm(group)) {
+    return { success: true, cancelled: true };
+  }
+  await repository.deleteGroup(groupId);
+  return { success: true, value: undefined };
+}
+
 export async function addMemberCommand(
   repository: GroupRepository,
   groupId: string,

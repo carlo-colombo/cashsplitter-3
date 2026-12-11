@@ -44,6 +44,7 @@ import {
   addMemberCommand,
   changeMemberStatusCommand,
   createGroupCommand,
+  deleteGroupCommand,
 } from "./groups";
 import { previewPendingImportCommand } from "./pending-import";
 import { postSettlementCommand } from "./settlements";
@@ -1004,6 +1005,44 @@ function createWebMcpTools(dependencies: WebMcpDependencies): Tool[] {
         return { status: "cancelled" };
       }
       return { status: "exported", bundle: serializeGroupBundle(result.value) };
+    },
+  });
+
+  register({
+    name: "delete_group",
+    title: "Delete a group",
+    description:
+      "Permanently delete a saved group, its people, and its whole ledger history from this device after explicit confirmation. There is no undo; export a bundle first if a copy is needed.",
+    inputSchema: {
+      type: "object",
+      properties: { groupId: { type: "string", minLength: 1 } },
+      required: ["groupId"],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["deleted", "cancelled"] },
+        groupId: { type: "string" },
+      },
+      required: ["status"],
+      additionalProperties: false,
+    },
+    annotations: { consequentialHint: true },
+    execute: async (input) => {
+      const groupId = parseGroupId(input);
+      const result = await deleteGroupCommand(
+        dependencies.repository,
+        groupId,
+        (group) =>
+          dependencies.confirm(
+            `Delete “${group.name}” and its whole ledger history from this device? There is no undo; an exported bundle is the only copy afterwards.`,
+          ),
+      );
+      if (!result.success) throw new Error(result.errors.join(" "));
+      if ("cancelled" in result) return { status: "cancelled" };
+      dependencies.navigateHome();
+      return { status: "deleted", groupId };
     },
   });
 
