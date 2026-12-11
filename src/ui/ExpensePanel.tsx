@@ -1,7 +1,6 @@
 import { useState } from "preact/hooks";
 import {
   postCustomSplitCommand,
-  postExpenseCorrectionCommand,
   postMultiPayerExpenseCommand,
   postRatioSplitCommand,
   postSelectedEqualSplitCommand,
@@ -25,18 +24,19 @@ import type {
   Validation,
 } from "../domain/groups";
 import type { GroupRepository } from "../storage/groups";
-import { ConfirmPanel } from "./ConfirmPanel";
 
 export function ExpensePanel({
   group,
   ledgerRecords,
   repository,
   onPosted,
+  onCorrect,
 }: {
   group: GroupSummary;
   ledgerRecords: readonly LedgerRecord[];
   repository: GroupRepository;
   onPosted: () => Promise<void>;
+  onCorrect: (expenseId: string) => void;
 }) {
   const [amount, setAmount] = useState("");
   const [splitPayment, setSplitPayment] = useState(false);
@@ -52,11 +52,6 @@ export function ExpensePanel({
   const [errors, setErrors] = useState<string[]>([]);
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [correctionExpenseId, setCorrectionExpenseId] = useState("");
-  const [correctionErrors, setCorrectionErrors] = useState<string[]>([]);
-  const [correctionSaveError, setCorrectionSaveError] = useState("");
-  const [correctionSaving, setCorrectionSaving] = useState(false);
-  const [correctionConfirm, setCorrectionConfirm] = useState(false);
   const names = new Map(group.members.map(({ id, name }) => [id, name]));
   const activeMembers = group.members.filter(({ archived }) => !archived);
   const parsedAmount = amount.trim()
@@ -100,16 +95,6 @@ export function ExpensePanel({
     (record): record is ExpenseCorrectionRecord =>
       record.type === "expense-corrected",
   );
-  const correctedExpenseIds = new Set(
-    corrections.map(({ reversesExpenseId }) => reversesExpenseId),
-  );
-  const correctableExpenses = ledgerRecords.filter(
-    (record): record is ExpensePostedRecord =>
-      record.type === "expense-posted" && !correctedExpenseIds.has(record.id),
-  );
-  const selectedCorrectionExpense =
-    correctableExpenses.find(({ id }) => id === correctionExpenseId) ??
-    correctableExpenses[0];
 
   async function handleSubmit(
     event: SubmitEvent & { currentTarget: HTMLFormElement },
@@ -216,43 +201,6 @@ export function ExpensePanel({
       setSaveError(errorMessage(error, "Could not save this expense."));
     } finally {
       setSaving(false);
-    }
-  }
-
-  function handleCorrectionSubmit(
-    event: SubmitEvent & { currentTarget: HTMLFormElement },
-  ) {
-    event.preventDefault();
-    if (!selectedCorrectionExpense) return;
-    setCorrectionErrors([]);
-    setCorrectionSaveError("");
-    setCorrectionConfirm(true);
-  }
-
-  async function confirmCorrection() {
-    if (!selectedCorrectionExpense) return;
-    setCorrectionConfirm(false);
-    setCorrectionSaving(true);
-    try {
-      const result = await postExpenseCorrectionCommand(
-        repository,
-        group.id,
-        { expenseId: selectedCorrectionExpense.id },
-        newRecordFactories(),
-      );
-      if (!result.success) {
-        setCorrectionErrors(result.errors);
-        return;
-      }
-      if ("cancelled" in result) return;
-      await onPosted();
-      setCorrectionExpenseId("");
-    } catch (error) {
-      setCorrectionSaveError(
-        errorMessage(error, "Could not save this correction."),
-      );
-    } finally {
-      setCorrectionSaving(false);
     }
   }
 
@@ -550,71 +498,6 @@ export function ExpensePanel({
         )}
       </section>
 
-      <section aria-labelledby="correction-title">
-        <h3 id="correction-title">Correct an expense</h3>
-        <p class="form-help">
-          Corrections append an exact reversal of every allocation; the original
-          expense stays in history.
-        </p>
-        {correctableExpenses.length === 0 ? (
-          <p class="empty-state">No uncorrected expense to reverse.</p>
-        ) : (
-          <form class="group-form" onSubmit={handleCorrectionSubmit}>
-            <label for="correction-expense">Expense to reverse</label>
-            <select
-              id="correction-expense"
-              name="expenseId"
-              value={selectedCorrectionExpense?.id ?? ""}
-              required
-              onChange={(event) =>
-                setCorrectionExpenseId(event.currentTarget.value)
-              }
-            >
-              {correctableExpenses.map((expense) => (
-                <option key={expense.id} value={expense.id}>
-                  {expense.description} · {expense.date} ·{" "}
-                  {formatMinorUnits(
-                    expense.total,
-                    expense.minorUnitDigits,
-                    expense.currency,
-                  )}
-                </option>
-              ))}
-            </select>
-            <button type="submit" disabled={correctionSaving}>
-              {correctionSaving ? "Saving…" : "Post correction"}
-            </button>
-            <ValidationMessages messages={correctionErrors} />
-            {correctionSaveError && (
-              <p class="error-message" role="alert">
-                {correctionSaveError}
-              </p>
-            )}
-          </form>
-        )}
-        {correctionConfirm && selectedCorrectionExpense && (
-          <ConfirmPanel
-            titleId="correction-confirm-title"
-            title="Confirm correction"
-            confirmLabel="Confirm correction"
-            busy={correctionSaving}
-            onConfirm={() => void confirmCorrection()}
-            onCancel={() => setCorrectionConfirm(false)}
-          >
-            <p>
-              Reverse{" "}
-              {formatMinorUnits(
-                selectedCorrectionExpense.total,
-                selectedCorrectionExpense.minorUnitDigits,
-                selectedCorrectionExpense.currency,
-              )}{" "}
-              of “{selectedCorrectionExpense.description}”. The original stays
-              in history.
-            </p>
-          </ConfirmPanel>
-        )}
-      </section>
-
       <section aria-labelledby="ledger-history-title">
         <h3 id="ledger-history-title">Ledger history</h3>
         {sortedRecords.length === 0 ? (
@@ -656,6 +539,17 @@ export function ExpensePanel({
                       )
                       .join(", ")}
                   </span>
+                  {!correctionByExpenseId.has(record.id) &&
+                    !replacementExpenseIds.has(record.id) && (
+                      <button
+                        class="secondary-button"
+                        type="button"
+                        aria-label={`Correct ${record.description}`}
+                        onClick={() => onCorrect(record.id)}
+                      >
+                        Correct
+                      </button>
+                    )}
                 </li>
               ) : record.type === "expense-corrected" ? (
                 <li key={record.id}>

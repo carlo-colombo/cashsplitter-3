@@ -27,6 +27,21 @@ test("parses named group sections", () => {
   });
 });
 
+test("parses and formats expense correction routes", () => {
+  expect(parseRoute("#/group/weekend-trip/correct/dinner-id")).toEqual({
+    name: "correction",
+    groupId: "weekend-trip",
+    expenseId: "dinner-id",
+  });
+  expect(
+    formatRoute({
+      name: "correction",
+      groupId: "a/b c",
+      expenseId: "dinner/id",
+    }),
+  ).toBe("#/group/a%2Fb%20c/correct/dinner%2Fid");
+});
+
 test("round-trips group ids that need URL encoding", () => {
   const route = parseRoute("#/group/a%2Fb%20c/manage");
   expect(route).toEqual({
@@ -41,6 +56,12 @@ test("falls back to groups for unknown or malformed routes", () => {
   expect(parseRoute("#/unknown")).toEqual({ name: "groups" });
   expect(parseRoute("#/group")).toEqual({ name: "groups" });
   expect(parseRoute("#/group/weekend-trip/unknown")).toEqual({
+    name: "groups",
+  });
+  expect(parseRoute("#/group/weekend-trip/correct")).toEqual({
+    name: "groups",
+  });
+  expect(parseRoute("#/group/weekend-trip/correct/%E0%A4%A")).toEqual({
     name: "groups",
   });
   expect(parseRoute("#/group/%E0%A4%A")).toEqual({ name: "groups" });
