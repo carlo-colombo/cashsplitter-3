@@ -1180,53 +1180,51 @@ export function App({
               )}
               {groups.length > 0 && (
                 <ul class="group-list">
-                  {groups.map((group) => (
-                    <li key={group.id}>
-                      <button
-                        class="group-button"
-                        type="button"
-                        aria-label={`Open ${group.name}`}
-                        onClick={() => {
-                          navigate({
-                            name: "group",
-                            groupId: group.id,
-                            section: null,
-                          });
-                          setSaveError("");
-                        }}
-                      >
-                        <span class="group-name">
-                          <img
-                            class="avatar"
-                            src={avatarDataUri("group", group.id)}
-                            alt=""
-                            aria-hidden="true"
-                          />
-                          <strong>{group.name}</strong>
-                        </span>
-                        <span class="group-meta">
-                          <span>
-                            {group.currency} ·{" "}
-                            {
-                              group.members.filter(({ archived }) => !archived)
-                                .length
-                            }{" "}
-                            {group.members.filter(({ archived }) => !archived)
-                              .length === 1
-                              ? "active person"
-                              : "active people"}
+                  {groups.map((group) => {
+                    const activeCount = group.members.filter(
+                      ({ archived }) => !archived,
+                    ).length;
+                    const activePeople =
+                      activeCount === 1 ? "active person" : "active people";
+                    const total = groupTotalLabel(
+                      groupTotals[group.id],
+                      group.minorUnitDigits,
+                      group.currency,
+                    );
+                    return (
+                      <li key={group.id}>
+                        <button
+                          class="group-button"
+                          type="button"
+                          aria-label={`Open ${group.name} ${group.currency} ${activeCount} ${activePeople} ${total}`}
+                          onClick={() => {
+                            navigate({
+                              name: "group",
+                              groupId: group.id,
+                              section: null,
+                            });
+                            setSaveError("");
+                          }}
+                        >
+                          <span class="group-name">
+                            <img
+                              class="avatar"
+                              src={avatarDataUri("group", group.id)}
+                              alt=""
+                              aria-hidden="true"
+                            />
+                            <strong>{group.name}</strong>
+                          </span>{" "}
+                          <span class="group-meta">
+                            <span>
+                              {group.currency} · {activeCount} {activePeople}
+                            </span>{" "}
+                            <span class="group-total">{total}</span>
                           </span>
-                          <span class="group-total">
-                            {groupTotalLabel(
-                              groupTotals[group.id],
-                              group.minorUnitDigits,
-                              group.currency,
-                            )}
-                          </span>
-                        </span>
-                      </button>
-                    </li>
-                  ))}
+                        </button>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
               <form class="group-form" onSubmit={handleCreateGroup}>
