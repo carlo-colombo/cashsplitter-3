@@ -968,6 +968,44 @@ export function projectExpenseBalances(
       };
 }
 
+export function projectExpenseTotal(
+  records: readonly LedgerRecord[],
+  groupId: string,
+): Validation<number> {
+  if (records.some((record) => record.groupId !== groupId)) {
+    return {
+      success: false,
+      errors: ["Ledger history contains a record outside this group."],
+    };
+  }
+  const errors = expenseCorrectionErrors(records, groupId);
+  if (errors.length > 0) return { success: false, errors };
+
+  const corrected = new Set(
+    records
+      .filter((record) => record.type === "expense-corrected")
+      .map(({ reversesExpenseId }) => reversesExpenseId),
+  );
+  let total = 0n;
+  for (const record of records) {
+    if (record.type !== "expense-posted" || corrected.has(record.id)) continue;
+    if (!Number.isSafeInteger(record.total) || record.total <= 0) {
+      return {
+        success: false,
+        errors: ["Ledger history contains an invalid expense."],
+      };
+    }
+    total += BigInt(record.total);
+  }
+  if (total > BigInt(Number.MAX_SAFE_INTEGER)) {
+    return {
+      success: false,
+      errors: ["The group total exceeds the safe integer range."],
+    };
+  }
+  return { success: true, value: Number(total) };
+}
+
 export function formatMinorUnits(
   amount: number,
   minorUnitDigits: number,
