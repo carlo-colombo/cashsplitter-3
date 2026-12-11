@@ -62,7 +62,7 @@ test("registers scoped schemas and safety hints through the injected registrar",
   expect(settled).toBe(false);
   finishRegistration();
   expect(await registration).toBe(true);
-  expect(await readiness[0]).toHaveLength(22);
+  expect(await readiness[0]).toHaveLength(24);
   expect(registrations.map(({ tool }) => tool.name)).toEqual([
     "list_groups",
     "create_group",
@@ -79,6 +79,8 @@ test("registers scoped schemas and safety hints through the injected registrar",
     "confirm_group_import",
     "preview_group_merge",
     "confirm_group_merge",
+    "preview_splitwise_import",
+    "confirm_splitwise_import",
     "export_group_bundle",
     "delete_group",
     "navigate_home",
@@ -145,6 +147,14 @@ test("registers scoped schemas and safety hints through the injected registrar",
     untrustedContentHint: true,
   });
   expect(tools.get("confirm_group_merge")?.annotations).toEqual({
+    consequentialHint: true,
+    untrustedContentHint: true,
+  });
+  expect(tools.get("preview_splitwise_import")?.annotations).toEqual({
+    readOnlyHint: true,
+    untrustedContentHint: true,
+  });
+  expect(tools.get("confirm_splitwise_import")?.annotations).toEqual({
     consequentialHint: true,
     untrustedContentHint: true,
   });
@@ -228,6 +238,25 @@ test("registers scoped schemas and safety hints through the injected registrar",
   });
   expect(tools.get("preview_group_import")?.outputSchema).toMatchObject({
     required: ["groupId", "groupName", "currency", "people", "records"],
+  });
+  expect(tools.get("preview_splitwise_import")?.inputSchema).toMatchObject({
+    required: ["csv"],
+    additionalProperties: false,
+  });
+  expect(tools.get("preview_splitwise_import")?.outputSchema).toMatchObject({
+    required: [
+      "groupId",
+      "groupName",
+      "currency",
+      "members",
+      "expenses",
+      "settlements",
+      "balances",
+    ],
+  });
+  expect(tools.get("confirm_splitwise_import")?.inputSchema).toMatchObject({
+    required: ["csv"],
+    additionalProperties: false,
   });
   expect(tools.get("export_group_bundle")?.annotations).toEqual({
     consequentialHint: true,
@@ -1022,6 +1051,44 @@ test("previews imports without writes and requires confirmation before importing
   ]);
 });
 
+test("previews and confirms a Splitwise CSV import with confirmation", async () => {
+  const setup = makeDependencies();
+  setup.confirmAnswers.push(false, true);
+  const registrar = collectTools();
+  await registerWebMcpTools(registrar.registrar, setup.dependencies);
+  const csv = `Date,Description,Category,Cost,Currency,Alex,Sam
+2026-03-01,Dinner,General,30.00,EUR,15.00,-15.00`;
+  const invoke = async (name: string, input: Record<string, unknown>) =>
+    registrar.tools
+      .get(name)
+      ?.execute(input, { signal: new AbortController().signal });
+
+  await expect(
+    invoke("preview_splitwise_import", { csv }),
+  ).resolves.toMatchObject({
+    groupName: "Imported from Splitwise",
+    currency: "EUR",
+    members: [{ name: "Alex" }, { name: "Sam" }],
+    expenses: [{ summary: "Dinner · 2026-03-01 · €30.00" }],
+  });
+  expect(setup.writes).toEqual([]);
+
+  await expect(
+    invoke("confirm_splitwise_import", { csv, groupName: "WebMCP Splitwise" }),
+  ).resolves.toEqual({ status: "cancelled" });
+  expect(setup.writes).toEqual([]);
+  await expect(
+    invoke("confirm_splitwise_import", { csv, groupName: "WebMCP Splitwise" }),
+  ).resolves.toMatchObject({ status: "imported" });
+  expect(setup.groups).toContainEqual(
+    expect.objectContaining({ name: "WebMCP Splitwise", currency: "EUR" }),
+  );
+  expect(setup.confirmations).toEqual([
+    "Import untrusted Splitwise group “WebMCP Splitwise” (EUR) with 2 people, 1 expenses, and 0 settlements?",
+    "Import untrusted Splitwise group “WebMCP Splitwise” (EUR) with 2 people, 1 expenses, and 0 settlements?",
+  ]);
+});
+
 test("previews same-group merges, requires confirmation, and blocks conflicts", async () => {
   const setup = makeDependencies();
   setup.confirmAnswers.push(false, true);
@@ -1543,6 +1610,8 @@ test("smoke-tests tool registration when the browser supports WebMCP", async ({
         "confirm_group_import",
         "preview_group_merge",
         "confirm_group_merge",
+        "preview_splitwise_import",
+        "confirm_splitwise_import",
         "export_group_bundle",
         "delete_group",
         "navigate_home",

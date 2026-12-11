@@ -15,6 +15,11 @@ import {
 } from "../application/groups";
 import { previewPendingImportCommand } from "../application/pending-import";
 import {
+  confirmSplitwiseImportCommand,
+  previewSplitwiseImportCommand,
+  type SplitwiseImportPreview,
+} from "../application/splitwise-import";
+import {
   type ModelContextRegistrar,
   registerWebMcpTools,
 } from "../application/webmcp";
@@ -81,6 +86,13 @@ export function App({
   } | null>(null);
   const [importError, setImportError] = useState("");
   const [importSaving, setImportSaving] = useState(false);
+  const [splitwisePreview, setSplitwisePreview] = useState<{
+    source: string;
+    value: SplitwiseImportPreview;
+  } | null>(null);
+  const [splitwiseGroupName, setSplitwiseGroupName] = useState("");
+  const [splitwiseError, setSplitwiseError] = useState("");
+  const [splitwiseSaving, setSplitwiseSaving] = useState(false);
   const [shareImportLoading, setShareImportLoading] = useState(false);
   const [compactWelcome, setCompactWelcome] = useState(false);
   const selectedGroup =
@@ -465,6 +477,8 @@ export function App({
     }
     setImportPreview(null);
     setImportError("");
+    setSplitwisePreview(null);
+    setSplitwiseError("");
     try {
       const source = await file.text();
       const result = await previewGroupBundleCommand(repository, source);
@@ -541,6 +555,69 @@ export function App({
       }
     }
     if (route.name === "import") navigateHome();
+  }
+
+  async function handleSplitwiseFile(
+    event: Event & { currentTarget: HTMLInputElement },
+  ) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+    setImportPreview(null);
+    setImportError("");
+    setSplitwisePreview(null);
+    setSplitwiseError("");
+    try {
+      const source = await file.text();
+      const result = await previewSplitwiseImportCommand(repository, source);
+      if (!result.success) {
+        setSplitwiseError(result.errors.join(" "));
+        return;
+      }
+      setSplitwisePreview({ source, value: result.value });
+      setSplitwiseGroupName(result.value.groupName);
+    } catch (error) {
+      setSplitwiseError(
+        errorMessage(error, "Could not read the selected CSV file."),
+      );
+    } finally {
+      input.value = "";
+    }
+  }
+
+  async function handleConfirmSplitwiseImport() {
+    if (!splitwisePreview || splitwiseSaving) return;
+    setSplitwiseSaving(true);
+    setSplitwiseError("");
+    try {
+      const result = await confirmSplitwiseImportCommand(
+        repository,
+        splitwisePreview.source,
+        splitwiseGroupName,
+      );
+      if (!result.success) {
+        setSplitwiseError(result.errors.join(" "));
+        return;
+      }
+      setGroups(await repository.listGroups());
+      setSplitwisePreview(null);
+      navigate({
+        name: "group",
+        groupId: result.value.groupId,
+        section: null,
+      });
+    } catch (error) {
+      setSplitwiseError(
+        errorMessage(error, "Could not import this Splitwise group."),
+      );
+    } finally {
+      setSplitwiseSaving(false);
+    }
+  }
+
+  function handleCancelSplitwiseImport() {
+    setSplitwisePreview(null);
+    setSplitwiseError("");
   }
 
   async function finishPendingShare(pendingId: string) {
@@ -1437,6 +1514,105 @@ export function App({
                     {importPreview.value.kind === "merge"
                       ? "Cancel merge"
                       : "Cancel import"}
+                  </button>
+                </section>
+              )}
+            </section>
+          )}
+          {(showingImport || showingManage) && (
+            <section
+              class="group-form"
+              aria-labelledby="splitwise-import-title"
+            >
+              <h3 id="splitwise-import-title">Import from Splitwise</h3>
+              <p class="form-help">
+                Choose a Splitwise CSV export. It is untrusted; review the
+                preview before importing.
+              </p>
+              <label for="splitwise-import-file">Splitwise CSV file</label>
+              <input
+                id="splitwise-import-file"
+                type="file"
+                accept=".csv,text/csv"
+                onChange={handleSplitwiseFile}
+              />
+              {splitwiseError && (
+                <p class="error-message" role="alert">
+                  {splitwiseError}
+                </p>
+              )}
+              {splitwisePreview && (
+                <section
+                  class="share-preview"
+                  aria-labelledby="splitwise-import-preview-title"
+                >
+                  <h4 id="splitwise-import-preview-title">
+                    Splitwise import preview
+                  </h4>
+                  <label for="splitwise-group-name">Group name</label>
+                  <input
+                    id="splitwise-group-name"
+                    value={splitwiseGroupName}
+                    onInput={(event) =>
+                      setSplitwiseGroupName(event.currentTarget.value)
+                    }
+                  />
+                  <p>
+                    {splitwisePreview.value.members.length} people ·{" "}
+                    {splitwisePreview.value.expenses.length} expenses ·{" "}
+                    {splitwisePreview.value.settlements.length} settlements
+                  </p>
+                  <strong>People</strong>
+                  <ul>
+                    {splitwisePreview.value.members.map((person) => (
+                      <li key={person.id}>{person.name}</li>
+                    ))}
+                  </ul>
+                  {splitwisePreview.value.expenses.length > 0 && (
+                    <>
+                      <strong>Expenses</strong>
+                      <ul>
+                        {splitwisePreview.value.expenses.map((record) => (
+                          <li key={record.id}>{record.summary}</li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                  {splitwisePreview.value.settlements.length > 0 && (
+                    <>
+                      <strong>Settlements</strong>
+                      <ul>
+                        {splitwisePreview.value.settlements.map((record) => (
+                          <li key={record.id}>{record.summary}</li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                  <strong>Resulting balances</strong>
+                  <ul>
+                    {splitwisePreview.value.balances.map((balance) => (
+                      <li key={balance.memberId}>
+                        {balance.name} {balance.label}
+                      </li>
+                    ))}
+                  </ul>
+                  <p class="form-help">
+                    No records are written until you confirm.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={splitwiseSaving}
+                    onClick={() => void handleConfirmSplitwiseImport()}
+                  >
+                    {splitwiseSaving ? "Saving…" : "Confirm Splitwise import"}
+                  </button>
+                  <button
+                    class="secondary-button"
+                    type="button"
+                    disabled={splitwiseSaving}
+                    onClick={handleCancelSplitwiseImport}
+                  >
+                    Cancel Splitwise import
                   </button>
                 </section>
               )}
