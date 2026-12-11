@@ -41,6 +41,9 @@ jobs:
       - name: Lint and format check
         run: pnpm run lint
 
+      - name: Run unit tests
+        run: pnpm run test:unit
+
       - name: Install Chromium for browser smoke tests
         run: pnpm exec playwright install --with-deps chromium
 

@@ -13,9 +13,11 @@
     "build:pages": "vite build --base=/cashsplitter-3/",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "lint": "biome check src tests vite.config.ts playwright.config.ts",
-    "format": "biome format --write src tests vite.config.ts playwright.config.ts",
-    "test": "playwright test"
+    "lint": "biome check src tests vite.config.ts vitest.config.ts playwright.config.ts",
+    "format": "biome format --write src tests vite.config.ts vitest.config.ts playwright.config.ts",
+    "test": "pnpm test:unit && pnpm test:e2e",
+    "test:unit": "vitest run",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "preact": "11.3.0"
@@ -29,6 +31,7 @@
     "fake-indexeddb": "6.2.9",
     "typescript": "7.0.2",
     "vite": "8.4.2",
-    "vite-plugin-pwa": "2.0.0"
+    "vite-plugin-pwa": "2.0.0",
+    "vitest": "^5.1.2"
   }
 }

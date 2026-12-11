@@ -1,5 +1,5 @@
-import { expect, test } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
+import { expect, test } from "vitest";
 import {
   createEqualExpenseRecord,
   createSettlementRecord,

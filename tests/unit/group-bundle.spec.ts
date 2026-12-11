@@ -1,5 +1,5 @@
-import { expect, test } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
+import { expect, test } from "vitest";
 import { exportGroupBundleCommand } from "../../src/application/group-export";
 import { confirmGroupImportCommand } from "../../src/application/group-import";
 import {

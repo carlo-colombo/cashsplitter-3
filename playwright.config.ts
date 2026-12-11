@@ -2,6 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./tests",
+  testIgnore: "unit/**",
   fullyParallel: true,
   workers: 1, // The update test mutates the served worker bundle as a fixture.
   reporter: "list",

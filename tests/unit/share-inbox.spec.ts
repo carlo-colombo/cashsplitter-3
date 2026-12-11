@@ -1,5 +1,5 @@
-import { expect, test } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
+import { expect, test } from "vitest";
 import { previewPendingImportCommand } from "../../src/application/pending-import";
 import type { GroupRecord, GroupSummary } from "../../src/domain/groups";
 import { createShareInbox } from "../../src/pwa/share-inbox";
