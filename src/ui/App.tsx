@@ -67,6 +67,7 @@ export function App({
   const selectedGroupId = selectedGroup?.id ?? null;
   const groupsHeadingRef = useRef<HTMLHeadingElement>(null);
   const groupHeadingRef = useRef<HTMLHeadingElement>(null);
+  const manageHeadingRef = useRef<HTMLHeadingElement>(null);
   const importHeadingRef = useRef<HTMLHeadingElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const previousRouteKey = useRef<string | null>(null);
@@ -116,7 +117,9 @@ export function App({
     if (isFirstRender) return;
     const headingRef =
       route.name === "group"
-        ? groupHeadingRef
+        ? route.section === "manage"
+          ? manageHeadingRef
+          : groupHeadingRef
         : route.name === "import"
           ? importHeadingRef
           : groupsHeadingRef;
@@ -547,6 +550,12 @@ export function App({
     }
   }
 
+  const showingImport = route.name === "import";
+  const showingManage =
+    route.name === "group" &&
+    route.section === "manage" &&
+    selectedGroup !== undefined;
+
   return (
     <div class="app-shell">
       <header class="site-header">
@@ -578,7 +587,21 @@ export function App({
           <button type="button" onClick={navigateHome}>
             Home
           </button>
-          <button type="button" aria-disabled="true">
+          {selectedGroup && (
+            <button
+              type="button"
+              onClick={() =>
+                navigate({
+                  name: "group",
+                  groupId: selectedGroup.id,
+                  section: "manage",
+                })
+              }
+            >
+              Manage group
+            </button>
+          )}
+          <button type="button" onClick={() => navigate({ name: "import" })}>
             Import a group
           </button>
           <button type="button" aria-disabled="true">
@@ -603,21 +626,41 @@ export function App({
 
         <section
           class="workspace"
-          aria-labelledby={selectedGroup ? "group-title" : "groups-title"}
+          aria-labelledby={
+            showingImport
+              ? "import-title"
+              : showingManage
+                ? "manage-title"
+                : selectedGroup
+                  ? "group-title"
+                  : "groups-title"
+          }
         >
-          {selectedGroup ? (
+          {showingImport ? (
+            <h2 id="import-title" ref={importHeadingRef} tabIndex={-1}>
+              Import a group
+            </h2>
+          ) : showingManage && selectedGroup ? (
             <>
               <button
                 class="secondary-button back-button"
                 type="button"
-                onClick={navigateHome}
+                onClick={() =>
+                  navigate({
+                    name: "group",
+                    groupId: selectedGroup.id,
+                    section: null,
+                  })
+                }
               >
-                Back to groups
+                Back to group
               </button>
-              <h2 id="group-title" ref={groupHeadingRef} tabIndex={-1}>
-                {selectedGroup.name}
+              <h2 id="manage-title" ref={manageHeadingRef} tabIndex={-1}>
+                Manage group
               </h2>
-              <p class="group-currency">Currency: {selectedGroup.currency}</p>
+              <p class="group-currency">
+                {selectedGroup.name} · {selectedGroup.currency}
+              </p>
               <section class="group-form" aria-labelledby="group-export-title">
                 <h3 id="group-export-title">Save or share this group</h3>
                 <p class="form-help">
@@ -662,6 +705,31 @@ export function App({
                   </ConfirmPanel>
                 )}
               </section>
+              <section aria-labelledby="manage-people-title">
+                <h3 id="manage-people-title">People</h3>
+                <p class="form-help">
+                  Adding and archiving people remains on the group page for now.
+                </p>
+              </section>
+              {saveError && (
+                <p class="error-message" role="alert">
+                  {saveError}
+                </p>
+              )}
+            </>
+          ) : selectedGroup ? (
+            <>
+              <button
+                class="secondary-button back-button"
+                type="button"
+                onClick={navigateHome}
+              >
+                Back to groups
+              </button>
+              <h2 id="group-title" ref={groupHeadingRef} tabIndex={-1}>
+                {selectedGroup.name}
+              </h2>
+              <p class="group-currency">Currency: {selectedGroup.currency}</p>
               <section aria-labelledby="people-title">
                 <h3 id="people-title">People</h3>
                 <ul class="member-list">
@@ -735,6 +803,11 @@ export function App({
                   setLedgerGroupId(selectedGroup.id);
                 }}
               />
+              {saveError && (
+                <p class="error-message" role="alert">
+                  {saveError}
+                </p>
+              )}
             </>
           ) : (
             <>
@@ -823,133 +896,129 @@ export function App({
               </form>
             </>
           )}
-          <section class="group-form" aria-labelledby="group-import-title">
-            <h3 id="group-import-title" ref={importHeadingRef} tabIndex={-1}>
-              Import or merge a group
-            </h3>
-            <p class="form-help">
-              Choose a CashSplitter bundle. It is untrusted; review the preview
-              before importing or merging.
-            </p>
-            <label for="group-import-file">Group bundle file</label>
-            {shareImportLoading && (
-              <p role="status">Validating shared bundle…</p>
-            )}
-            <input
-              id="group-import-file"
-              type="file"
-              accept="application/json,.json"
-              onChange={handleImportFile}
-            />
-            {importError && (
-              <p class="error-message" role="alert">
-                {importError}
+          {(showingImport || showingManage) && (
+            <section class="group-form" aria-labelledby="group-import-title">
+              <h3 id="group-import-title">Import or merge a group</h3>
+              <p class="form-help">
+                Choose a CashSplitter bundle. It is untrusted; review the
+                preview before importing or merging.
               </p>
-            )}
-            {importPreview && (
-              <section
-                class="share-preview"
-                aria-labelledby="group-import-preview-title"
-              >
-                <h4 id="group-import-preview-title">
-                  {importPreview.value.kind === "merge"
-                    ? "Merge preview"
-                    : "Import preview"}
-                </h4>
-                <p>
-                  {importPreview.value.value.groupName} ·{" "}
-                  {importPreview.value.value.currency}
+              <label for="group-import-file">Group bundle file</label>
+              {shareImportLoading && (
+                <p role="status">Validating shared bundle…</p>
+              )}
+              <input
+                id="group-import-file"
+                type="file"
+                accept="application/json,.json"
+                onChange={handleImportFile}
+              />
+              {importError && (
+                <p class="error-message" role="alert">
+                  {importError}
                 </p>
-                {importPreview.value.kind === "import" ? (
-                  <>
-                    <p>
-                      {importPreview.value.value.people.length} people ·{" "}
-                      {importPreview.value.value.records.length} records
-                    </p>
-                    <strong>People</strong>
-                    <ul>
-                      {importPreview.value.value.people.map((person) => (
-                        <li key={person.id}>{person.name}</li>
-                      ))}
-                    </ul>
-                    <strong>Records</strong>
-                    <ul>
-                      {importPreview.value.value.records.map((record) => (
-                        <li key={record.id}>{record.summary}</li>
-                      ))}
-                    </ul>
-                  </>
-                ) : (
-                  <>
-                    <p>
-                      {importPreview.value.value.additions.length} to add ·{" "}
-                      {importPreview.value.value.duplicates.length} identical
-                      duplicates · {importPreview.value.value.conflicts.length}{" "}
-                      {importPreview.value.value.conflicts.length === 1
-                        ? "conflict"
-                        : "conflicts"}
-                    </p>
-                    <MergePreviewRecords
-                      title="Records to add"
-                      records={importPreview.value.value.additions}
-                    />
-                    <MergePreviewRecords
-                      title="Identical records to skip"
-                      records={importPreview.value.value.duplicates}
-                    />
-                    {importPreview.value.value.conflicts.length > 0 && (
-                      <>
-                        <strong>Conflicts — merge blocked</strong>
-                        <ul>
-                          {importPreview.value.value.conflicts.map(
-                            (conflict) => (
-                              <li key={`${conflict.id}:${conflict.reason}`}>
-                                {conflict.id} · {conflict.type} ·{" "}
-                                {conflict.reason}
-                              </li>
-                            ),
-                          )}
-                        </ul>
-                      </>
-                    )}
-                  </>
-                )}
-                <p class="form-help">
-                  Confirm only if you trust this group file. No records are
-                  written until you confirm.
-                </p>
-                <button
-                  type="button"
-                  disabled={
-                    importSaving ||
-                    (importPreview.value.kind === "merge" &&
-                      importPreview.value.value.conflicts.length > 0)
-                  }
-                  onClick={() => void handleConfirmGroupImport()}
+              )}
+              {importPreview && (
+                <section
+                  class="share-preview"
+                  aria-labelledby="group-import-preview-title"
                 >
-                  {importSaving
-                    ? "Saving…"
-                    : importPreview.value.kind === "merge"
-                      ? "Confirm merge"
-                      : "Confirm import"}
-                </button>
-                <button
-                  class="secondary-button"
-                  type="button"
-                  disabled={importSaving}
-                  onClick={handleCancelGroupImport}
-                >
-                  {importPreview.value.kind === "merge"
-                    ? "Cancel merge"
-                    : "Cancel import"}
-                </button>
-              </section>
-            )}
-          </section>
-          {selectedGroup && saveError && (
-            <p class="error-message" role="alert">
-              {saveError}
-            </p>
+                  <h4 id="group-import-preview-title">
+                    {importPreview.value.kind === "merge"
+                      ? "Merge preview"
+                      : "Import preview"}
+                  </h4>
+                  <p>
+                    {importPreview.value.value.groupName} ·{" "}
+                    {importPreview.value.value.currency}
+                  </p>
+                  {importPreview.value.kind === "import" ? (
+                    <>
+                      <p>
+                        {importPreview.value.value.people.length} people ·{" "}
+                        {importPreview.value.value.records.length} records
+                      </p>
+                      <strong>People</strong>
+                      <ul>
+                        {importPreview.value.value.people.map((person) => (
+                          <li key={person.id}>{person.name}</li>
+                        ))}
+                      </ul>
+                      <strong>Records</strong>
+                      <ul>
+                        {importPreview.value.value.records.map((record) => (
+                          <li key={record.id}>{record.summary}</li>
+                        ))}
+                      </ul>
+                    </>
+                  ) : (
+                    <>
+                      <p>
+                        {importPreview.value.value.additions.length} to add ·{" "}
+                        {importPreview.value.value.duplicates.length} identical
+                        duplicates ·{" "}
+                        {importPreview.value.value.conflicts.length}{" "}
+                        {importPreview.value.value.conflicts.length === 1
+                          ? "conflict"
+                          : "conflicts"}
+                      </p>
+                      <MergePreviewRecords
+                        title="Records to add"
+                        records={importPreview.value.value.additions}
+                      />
+                      <MergePreviewRecords
+                        title="Identical records to skip"
+                        records={importPreview.value.value.duplicates}
+                      />
+                      {importPreview.value.value.conflicts.length > 0 && (
+                        <>
+                          <strong>Conflicts — merge blocked</strong>
+                          <ul>
+                            {importPreview.value.value.conflicts.map(
+                              (conflict) => (
+                                <li key={`${conflict.id}:${conflict.reason}`}>
+                                  {conflict.id} · {conflict.type} ·{" "}
+                                  {conflict.reason}
+                                </li>
+                              ),
+                            )}
+                          </ul>
+                        </>
+                      )}
+                    </>
+                  )}
+                  <p class="form-help">
+                    Confirm only if you trust this group file. No records are
+                    written until you confirm.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={
+                      importSaving ||
+                      (importPreview.value.kind === "merge" &&
+                        importPreview.value.value.conflicts.length > 0)
+                    }
+                    onClick={() => void handleConfirmGroupImport()}
+                  >
+                    {importSaving
+                      ? "Saving…"
+                      : importPreview.value.kind === "merge"
+                        ? "Confirm merge"
+                        : "Confirm import"}
+                  </button>
+                  <button
+                    class="secondary-button"
+                    type="button"
+                    disabled={importSaving}
+                    onClick={handleCancelGroupImport}
+                  >
+                    {importPreview.value.kind === "merge"
+                      ? "Cancel merge"
+                      : "Cancel import"}
+                  </button>
+                </section>
+              )}
+            </section>
           )}
         </section>
       </main>

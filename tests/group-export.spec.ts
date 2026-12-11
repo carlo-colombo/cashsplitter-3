@@ -15,6 +15,15 @@ test("always saves the selected group's exact records as a portable bundle", asy
   await page.getByLabel("Paid by").selectOption({ label: "Alex" });
   await page.getByRole("button", { name: "Post expense" }).click();
 
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page
+    .getByRole("navigation", { name: "App menu" })
+    .getByRole("button", { name: "Manage group" })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Manage group" }),
+  ).toBeFocused();
+
   const saveButton = page.getByRole("button", {
     name: "Save / Download bundle",
   });

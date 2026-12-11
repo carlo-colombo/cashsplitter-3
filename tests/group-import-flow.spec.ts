@@ -10,6 +10,11 @@ test("always exposes the bundle picker and supports preview, cancel, and confirm
   page,
 }) => {
   await page.goto("./");
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page
+    .getByRole("navigation", { name: "App menu" })
+    .getByRole("button", { name: "Import a group" })
+    .click();
   const picker = page.getByLabel("Group bundle file");
   await expect(picker).toBeVisible();
   await expect(picker).toHaveAttribute("type", "file");
@@ -53,12 +58,17 @@ test("always exposes the bundle picker and supports preview, cancel, and confirm
     page.getByRole("button", { name: "Open Imported weekend" }),
   ).toHaveCount(0);
 
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page
+    .getByRole("navigation", { name: "App menu" })
+    .getByRole("button", { name: "Import a group" })
+    .click();
   await picker.setInputFiles(file);
   await page.getByRole("button", { name: "Confirm import" }).click();
   await expect(
     page.getByRole("heading", { name: "Imported weekend" }),
   ).toBeVisible();
-  await expect(picker).toBeVisible();
+  await expect(picker).toHaveCount(0);
   await expect(
     page.getByRole("region", { name: "People" }).getByRole("listitem"),
   ).toHaveCount(2);

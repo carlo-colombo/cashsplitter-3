@@ -73,6 +73,40 @@ test("navigates home from the menu and the Back to groups button", async ({
   ).toBeFocused();
 });
 
+test("keeps import and export off the group overview and reachable from the menu", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await page.getByLabel("Group name").fill("Errands");
+  await page.getByLabel("People, one name per line").fill("Alex");
+  await page.getByRole("button", { name: "Create group" }).click();
+  await expect(page.getByRole("heading", { name: "Errands" })).toBeVisible();
+
+  await expect(page.getByLabel("Group bundle file")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Save / Download bundle" }),
+  ).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Menu" }).click();
+  const menu = page.getByRole("navigation", { name: "App menu" });
+  await expect(
+    menu.getByRole("button", { name: "Import a group" }),
+  ).toBeEnabled();
+  await menu.getByRole("button", { name: "Manage group" }).click();
+
+  await expect(
+    page.getByRole("heading", { name: "Manage group" }),
+  ).toBeFocused();
+  await expect(page).toHaveURL(/#\/group\/[^/]+\/manage$/);
+  await expect(page.getByLabel("Group bundle file")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Save / Download bundle" }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Back to group" }).click();
+  await expect(page.getByRole("heading", { name: "Errands" })).toBeFocused();
+});
+
 test("falls back to the groups view for an unknown group id", async ({
   page,
 }) => {
