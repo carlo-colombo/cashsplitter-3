@@ -17,7 +17,13 @@ import {
   type ModelContextRegistrar,
   registerWebMcpTools,
 } from "../application/webmcp";
-import { type LedgerRecord, projectExpenseBalances } from "../domain/expenses";
+import {
+  formatMinorUnits,
+  isLedgerRecord,
+  type LedgerRecord,
+  projectExpenseBalances,
+  projectExpenseTotal,
+} from "../domain/expenses";
 import type { GroupSummary, RecordFactories } from "../domain/groups";
 import type { ShareInbox } from "../pwa/share-inbox";
 import type { UpdateToolActions } from "../pwa/update-actions";
@@ -41,6 +47,9 @@ export function App({
   modelContext?: ModelContextRegistrar;
 }) {
   const [groups, setGroups] = useState<GroupSummary[]>([]);
+  const [groupTotals, setGroupTotals] = useState<Record<string, number | null>>(
+    {},
+  );
   const [route, setRoute] = useState<Route>(() =>
     parseRoute(window.location.hash),
   );
@@ -218,6 +227,35 @@ export function App({
       cancelled = true;
     };
   }, [repository]);
+
+  useEffect(() => {
+    if (route.name !== "groups" || groups.length === 0) return;
+    let cancelled = false;
+    repository
+      .listAllRecords()
+      .then((records) => {
+        if (cancelled) return;
+        const ledger = records.filter(isLedgerRecord);
+        const totals: Record<string, number | null> = {};
+        for (const group of groups) {
+          const result = projectExpenseTotal(
+            ledger.filter((record) => record.groupId === group.id),
+            group.id,
+          );
+          totals[group.id] = result.success ? result.value : null;
+        }
+        setGroupTotals(totals);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setGroupTotals(
+          Object.fromEntries(groups.map((group) => [group.id, null])),
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [groups, repository, route.name]);
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -1073,16 +1111,25 @@ export function App({
                         }}
                       >
                         <strong>{group.name}</strong>
-                        <span>
-                          {group.currency} ·{" "}
-                          {
-                            group.members.filter(({ archived }) => !archived)
-                              .length
-                          }{" "}
-                          {group.members.filter(({ archived }) => !archived)
-                            .length === 1
-                            ? "active person"
-                            : "active people"}
+                        <span class="group-meta">
+                          <span>
+                            {group.currency} ·{" "}
+                            {
+                              group.members.filter(({ archived }) => !archived)
+                                .length
+                            }{" "}
+                            {group.members.filter(({ archived }) => !archived)
+                              .length === 1
+                              ? "active person"
+                              : "active people"}
+                          </span>
+                          <span class="group-total">
+                            {groupTotalLabel(
+                              groupTotals[group.id],
+                              group.minorUnitDigits,
+                              group.currency,
+                            )}
+                          </span>
                         </span>
                       </button>
                     </li>
@@ -1280,6 +1327,16 @@ function ValidationMessages({ messages }: { messages: string[] }) {
       ))}
     </ul>
   );
+}
+
+function groupTotalLabel(
+  total: number | null | undefined,
+  minorUnitDigits: number,
+  currency: string,
+): string {
+  if (total === undefined) return "…";
+  if (total === null) return "Total unavailable";
+  return formatMinorUnits(total, minorUnitDigits, currency);
 }
 
 function newRecordFactories(): RecordFactories {
