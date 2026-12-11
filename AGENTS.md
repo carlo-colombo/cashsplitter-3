@@ -2,7 +2,7 @@
 
 ## Project status
 
-The owner authorized implementation of the full backlog and directed that work continue without waiting for per-slice demo acceptance. Work in dependency order, one vertical slice at a time. Mark completed slices `DEMO_READY` until their demos are accepted; keep only one slice `IN_PROGRESS`. Keep planning changes in `docs/` and keep this file current when project rules change.
+The owner authorized implementation of the full backlog. Work in dependency order, one vertical slice at a time; parallel slices run in separate worktrees with at most one slice `IN_PROGRESS` per worktree. Keep planning changes in `docs/` and keep this file current when project rules change.
 
 ## Product constraints
 
@@ -24,15 +24,15 @@ The owner authorized implementation of the full backlog and directed that work c
 
 1. Read the relevant docs and existing code before changing a feature.
 2. Keep changes small and focused; do not add options or abstractions without a product need.
-3. Use three test layers: unit tests for one function/object; integration tests for composed functions or a layer boundary such as IndexedDB; and end-to-end tests of the full app running in a browser. Cover every user flow with readable scenarios (Playwright recommended; Cypress or an equivalent is acceptable).
+3. Use three test layers: fast unit tests (Vitest, `pnpm test:unit`) for one function/object; integration tests for composed functions or a layer boundary such as IndexedDB; and end-to-end tests of the full app running in a browser (Playwright, `pnpm test:e2e`). Cover every user flow with readable scenarios.
 4. Use dependency injection/inversion at real boundaries and wire production dependencies at the app composition root. Do not monkey-patch dependencies or globals in tests; inject small fakes for unit tests and use real adapters in integration/E2E tests where practical.
 5. For implementation work, test money arithmetic, ledger invariants, import/merge edge cases, offline behavior, and mobile interaction. Run relevant tests and build before committing; do not claim checks passed unless they were run.
-6. This project follows continuous delivery: once a task or subtask is complete, commit and push it to `main` promptly; never push unrelated files. Do not wait for demo acceptance before pushing. The only blocker for pushing is a pipeline that is not green: if the latest `main` run is red or still running, wait for it (or fix `main` first) before the next push. Immediately after each push, start a subagent to watch the Actions and Pages deployment run through terminal green and to fix it if it fails; assign a new monitor after any fix push. The next slice may begin in its own worktree while that monitor runs.
-7. Continue sequentially without waiting for demo approval. Keep each vertical slice in its own `tasks/CS3-xx.md` file and list it in `tasks/backlog.md`; update its status and commit/PR reference. Keep one slice `IN_PROGRESS`, use `DEMO_READY` until the user accepts the demo, and mark `DONE` only after acceptance.
+6. This project follows continuous delivery: once a task or subtask is complete, commit and push it to `main` promptly; never push unrelated files. The owner reviews what is deployed and reports issues as feedback or bug reports. The only blocker for pushing is a pipeline that is not green: if the latest `main` run is red or still running, wait for it (or fix `main` first) before the next push. Immediately after each push, start a subagent to watch the Actions and Pages deployment run through terminal green and to fix it if it fails; assign a new monitor after any fix push. The next slice may begin in its own worktree while that monitor runs.
+7. Keep each vertical slice in its own `tasks/CS3-xx.md` file and list it in `tasks/backlog.md`; update its status and commit/PR reference. Use `READY` before work starts, `IN_PROGRESS` while it is being built, `DONE` once it is merged and `main` is green, and `BLOCKED` with a recorded reason when it cannot proceed.
 8. Keep each ADR/PDR in its own `docs/decisions/<ID>.md` file and update `docs/decision-records.md` as the index when records change.
 9. Do not modify the earlier CashSplitter repositories as part of this project unless explicitly asked.
 10. Every new meaningful user operation registers a WebMCP tool and tests its schema, validation, group scope, confirmation, and unsupported-browser fallback. Purely visual changes do not need a tool.
 
-## Planned validation bar
+## Validation bar
 
-The eventual CI must test pull requests and pushes to `main`, build the static PWA, and deploy to GitHub Pages only after checks pass. The functional acceptance criteria and proposed design are in `docs/functional-spec.md` and `docs/technical-design.md`; `docs/prior-art.md` records evidence and lessons from earlier versions.
+CI (`.github/workflows/pages.yml`) runs on pull requests and pushes to `main`: typecheck, Biome lint/format, Playwright tests, and the static PWA build. GitHub Pages deploys only after those checks pass on `main`. All three test layers (unit, integration, browser E2E) run through the single Playwright config in `tests/`. The functional acceptance criteria and proposed design are in `docs/functional-spec.md` and `docs/technical-design.md`; `docs/prior-art.md` records evidence and lessons from earlier versions.

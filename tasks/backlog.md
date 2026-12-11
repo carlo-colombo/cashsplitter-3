@@ -1,16 +1,16 @@
 # CashSplitter 3 — Implementation backlog
 
-**Status:** 31 tasks total: 0 `DONE`, 0 `IN_PROGRESS`, 22 `DEMO_READY` (CS3-00–CS3-17, CS3-19–CS3-22), 8 `READY` (CS3-23–CS3-30), and 1 `BLOCKED` (CS3-18). CS3-18 is blocked pending a compatible upstream deploy-pages release. CS3-20 and CS3-21 ran sequentially because they shared the shell UI and styles. Implementation continues without waiting for demo feedback. Task status and detailed scope live in each linked task file.
+**Status:** 31 tasks total: 22 `DONE` (CS3-00–CS3-17, CS3-19–CS3-22), 0 `IN_PROGRESS`, 8 `READY` (CS3-23–CS3-30), and 1 `BLOCKED` (CS3-18). CS3-18 is blocked pending a compatible upstream deploy-pages release. CS3-20 and CS3-21 ran sequentially because they shared the shell UI and styles. Task status and detailed scope live in each linked task file.
 
 ## Workflow
 
 - Deliver one slice at a time. Each task must deliver visible value through the UI, domain logic, and persistence or platform integration where needed—not a horizontal layer-only task.
-- Keep a task small enough to implement, test, and demo in one short iteration. Split it before implementation if it grows too large.
+- Keep a task small enough to implement, test, and ship in one short iteration. Split it before implementation if it grows too large.
 - Every slice gets readable unit tests for its domain rules, integration tests for its composition/storage boundary, and a browser E2E scenario as appropriate. Do not monkey-patch dependencies; inject them at real boundaries.
 - Every meaningful app operation registers a schema-defined WebMCP tool under the NFR in `AGENTS.md`/`docs/technical-design.md`; pure presentation changes do not need a tool.
-- Run and demonstrate the scenario after checks pass. The owner directed implementation to continue without waiting for per-slice demo acceptance: use `DEMO_READY` for completed slices, then proceed sequentially; set `DONE` only after the owner accepts that demo.
-- Keep one task `IN_PROGRESS` at a time. Update status and commit/PR reference in that task's file. Git history is the progress log.
-- `DONE` requires passing tests and an accepted demo.
+- Run the scenario after checks pass. This project follows continuous delivery: mark a slice `DONE` once it is merged and `main` is green, then proceed to the next one. The owner reviews what is deployed and reports issues as feedback or bug reports.
+- Keep at most one task `IN_PROGRESS` per worktree. Update status and commit/PR reference in that task's file. Git history is the progress log.
+- `DONE` requires passing tests and a green `main` pipeline.
 
 ## Status meanings
 
@@ -18,8 +18,7 @@
 |---|---|
 | `READY` | Scoped and waiting to start. |
 | `IN_PROGRESS` | Current active slice. |
-| `DEMO_READY` | Implementation and checks are complete; demo awaits owner review. |
-| `DONE` | Demo accepted; commit/PR reference recorded. |
+| `DONE` | Merged with checks passing; commit/PR reference recorded. |
 | `BLOCKED` | Cannot proceed; reason recorded in the task file. |
 
 ## 0. First installable release
