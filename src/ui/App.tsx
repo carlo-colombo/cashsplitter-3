@@ -90,6 +90,10 @@ export function App({
   } | null>(null);
 
   useEffect(() => {
+    if (route.name !== "groups") {
+      setCompactWelcome(false);
+      return;
+    }
     let wasCompact = false;
     const updateWelcome = () => {
       const isCompact = window.scrollY > 32;
@@ -101,7 +105,7 @@ export function App({
     updateWelcome();
     window.addEventListener("scroll", updateWelcome, { passive: true });
     return () => window.removeEventListener("scroll", updateWelcome);
-  }, []);
+  }, [route.name]);
 
   useEffect(() => {
     const handleHashChange = () => setRoute(parseRoute(window.location.hash));
@@ -672,17 +676,18 @@ export function App({
           headingRef={updatesHeadingRef}
           hidden={route.name !== "updates"}
         />
-        <section
-          class={`welcome${compactWelcome || selectedGroupId !== null ? " welcome--compact" : ""}`}
-          aria-labelledby="welcome-title"
-          hidden={route.name === "updates"}
-        >
-          <p class="eyebrow">PRIVATE · OFFLINE-FIRST</p>
-          <h1 id="welcome-title">Shared expenses, clearly accounted for.</h1>
-          <p class="welcome-copy">
-            A private, offline-first ledger for trusted groups.
-          </p>
-        </section>
+        {route.name === "groups" && (
+          <section
+            class={`welcome${compactWelcome ? " welcome--compact" : ""}`}
+            aria-labelledby="welcome-title"
+          >
+            <p class="eyebrow">PRIVATE · OFFLINE-FIRST</p>
+            <h1 id="welcome-title">Shared expenses, clearly accounted for.</h1>
+            <p class="welcome-copy">
+              A private, offline-first ledger for trusted groups.
+            </p>
+          </section>
+        )}
 
         <section
           class="workspace"
