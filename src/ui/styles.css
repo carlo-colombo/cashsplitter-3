@@ -279,6 +279,25 @@ h1 {
   text-align: right;
 }
 
+.group-button .group-name {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--ink);
+  font-size: 1rem;
+}
+
+.avatar {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+.member-list .avatar {
+  margin-right: 0.35rem;
+}
+
 .member-list li {
   padding: 0.35rem 0.5rem;
   border-bottom: 1px solid rgb(73 64 120 / 15%);
