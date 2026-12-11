@@ -67,6 +67,7 @@ body {
 }
 
 .menu-button {
+  position: relative;
   display: grid;
   width: 2.75rem;
   height: 2.75rem;
@@ -96,6 +97,24 @@ body {
 
 .app-menu[hidden] {
   display: none;
+}
+
+.attention-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.menu-button .attention-dot {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+}
+
+.app-menu .attention-dot {
+  margin-left: 0.4rem;
 }
 
 .app-menu button {
@@ -435,6 +454,11 @@ h1 {
   border: 1px solid rgb(73 64 120 / 20%);
   border-radius: 0.75rem;
   background-color: rgb(255 254 250 / 90%);
+}
+
+.update-panel[hidden],
+.workspace[hidden] {
+  display: none;
 }
 
 .update-panel h2 {

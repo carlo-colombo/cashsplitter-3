@@ -1,11 +1,12 @@
 import { expect, test } from "vitest";
 import { formatRoute, parseRoute } from "../../src/ui/routes";
 
-test("parses the groups, import, and group overview routes", () => {
+test("parses the groups, import, updates, and group overview routes", () => {
   expect(parseRoute("")).toEqual({ name: "groups" });
   expect(parseRoute("#")).toEqual({ name: "groups" });
   expect(parseRoute("#/")).toEqual({ name: "groups" });
   expect(parseRoute("#/import")).toEqual({ name: "import" });
+  expect(parseRoute("#/updates")).toEqual({ name: "updates" });
   expect(parseRoute("#/group/weekend-trip")).toEqual({
     name: "group",
     groupId: "weekend-trip",
@@ -48,6 +49,7 @@ test("falls back to groups for unknown or malformed routes", () => {
 test("formats every route", () => {
   expect(formatRoute({ name: "groups" })).toBe("#/");
   expect(formatRoute({ name: "import" })).toBe("#/import");
+  expect(formatRoute({ name: "updates" })).toBe("#/updates");
   expect(
     formatRoute({ name: "group", groupId: "weekend-trip", section: null }),
   ).toBe("#/group/weekend-trip");
