@@ -1,6 +1,6 @@
 # CashSplitter 3 — Implementation backlog
 
-**Status:** 31 tasks total: 30 `DONE` (CS3-00–CS3-17, CS3-19–CS3-30), 0 `IN_PROGRESS`, 0 `READY`, and 1 `BLOCKED` (CS3-18). CS3-18 is blocked pending a compatible upstream deploy-pages release. CS3-20 and CS3-21 ran sequentially because they shared the shell UI and styles. Task status and detailed scope live in each linked task file.
+**Status:** 37 tasks total: 30 `DONE` (CS3-00–CS3-17, CS3-19–CS3-30), 0 `IN_PROGRESS`, 6 `READY` (CS3-31–CS3-36), and 1 `BLOCKED` (CS3-18). CS3-18 is blocked pending a compatible upstream deploy-pages release. CS3-20 and CS3-21 ran sequentially because they shared the shell UI and styles. Task status and detailed scope live in each linked task file.
 
 ## Workflow
 
@@ -66,3 +66,12 @@
 - [CS3-28 — Move "Record a settlement" to its own page](CS3-28.md)
 - [CS3-29 — Correct an expense from its ledger entry](CS3-29.md)
 - [CS3-30 — Show owed/due beside each member name](CS3-30.md)
+
+## 5. Presentation polish and credits (owner feedback)
+
+- [CS3-31 — Align and color the owed/due amounts in the People list](CS3-31.md)
+- [CS3-32 — Right-align archive/restore in the Manage group people list](CS3-32.md)
+- [CS3-33 — Show the welcome hero only on the home page](CS3-33.md)
+- [CS3-34 — Show each group's total expense on the home page](CS3-34.md)
+- [CS3-35 — DiceBear avatars for groups and people](CS3-35.md)
+- [CS3-36 — Credits: licenses, blog link, and copyright](CS3-36.md)
