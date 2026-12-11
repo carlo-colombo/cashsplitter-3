@@ -15,6 +15,7 @@ test("previews, confirms, skips repeated records, and cancels a later merge", as
   page,
 }) => {
   await page.goto("./");
+  await openImport(page);
   const picker = page.getByLabel("Group bundle file");
   const initial = bundleSource([
     ...baseRecords(),
@@ -26,6 +27,7 @@ test("previews, confirms, skips repeated records, and cancels a later merge", as
     page.getByRole("heading", { name: "Shared weekend" }),
   ).toBeVisible();
 
+  await openManageGroup(page);
   const firstUpdate = bundleSource([
     ...baseRecords(),
     expense("expense-1", "Dinner", "10.00"),
@@ -47,6 +49,7 @@ test("previews, confirms, skips repeated records, and cancels a later merge", as
   ).toContainText("Taxi");
   expect(await readStoredRecords(page)).toHaveLength(4);
 
+  await openManageGroup(page);
   await picker.setInputFiles(bundleFile(firstUpdate));
   await expect(
     page.getByText("0 to add · 4 identical duplicates · 0 conflicts"),
@@ -57,6 +60,7 @@ test("previews, confirms, skips repeated records, and cancels a later merge", as
     page.getByRole("region", { name: "Ledger history" }),
   ).toContainText("Taxi");
 
+  await openManageGroup(page);
   const cancelledUpdate = bundleSource([
     ...baseRecords(),
     expense("expense-1", "Dinner", "10.00"),
@@ -78,6 +82,7 @@ test("shows ID/content conflicts and prevents every write in the batch", async (
   page,
 }) => {
   await page.goto("./");
+  await openImport(page);
   const picker = page.getByLabel("Group bundle file");
   const initial = bundleSource([
     ...baseRecords(),
@@ -89,6 +94,7 @@ test("shows ID/content conflicts and prevents every write in the batch", async (
     page.getByRole("heading", { name: "Shared weekend" }),
   ).toBeVisible();
 
+  await openManageGroup(page);
   const conflict = bundleSource([
     ...baseRecords(),
     expense("expense-1", "Changed dinner", "10.00"),
@@ -185,6 +191,25 @@ function bundleFile(source: string) {
     mimeType: "application/json",
     buffer: Buffer.from(source),
   };
+}
+
+async function openImport(page: Page) {
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page
+    .getByRole("navigation", { name: "App menu" })
+    .getByRole("button", { name: "Import a group" })
+    .click();
+}
+
+async function openManageGroup(page: Page) {
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page
+    .getByRole("navigation", { name: "App menu" })
+    .getByRole("button", { name: "Manage group" })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Manage group" }),
+  ).toBeFocused();
 }
 
 async function readStoredRecords(page: Page) {

@@ -11,7 +11,9 @@ test("receives a shared bundle into the preview and cleans it up on cancel or co
   await page.goto("./");
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
-  await expect(page.getByLabel("Group bundle file")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Your groups" }),
+  ).toBeVisible();
   await expect
     .poll(() =>
       page.evaluate(() => Boolean(navigator.serviceWorker.controller)),
@@ -51,6 +53,11 @@ test("receives a shared bundle into the preview and cleans it up on cancel or co
     page.getByRole("heading", { name: "Shared from Android" }),
   ).toBeVisible();
   await expectInboxCount(page, 0);
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page
+    .getByRole("navigation", { name: "App menu" })
+    .getByRole("button", { name: "Manage group" })
+    .click();
   await expect(page.getByLabel("Group bundle file")).toBeVisible();
 });
 
