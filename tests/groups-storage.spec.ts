@@ -8,6 +8,11 @@ test("group creation and member additions persist as append-only IndexedDB recor
   await page.getByLabel("Currency code (ISO 4217)").fill("KWD");
   await page.getByLabel("People, one name per line").fill("Alex\nSam");
   await page.getByRole("button", { name: "Create group" }).click();
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page
+    .getByRole("navigation", { name: "App menu" })
+    .getByRole("button", { name: "Manage group" })
+    .click();
   await page.getByLabel("Add a person").fill("Taylor");
   await page.getByRole("button", { name: "Add person" }).click();
 
@@ -33,6 +38,7 @@ test("group creation and member additions persist as append-only IndexedDB recor
   ).toEqual(["Alex", "Sam", "Taylor"]);
 
   await page.reload();
+  await page.getByRole("button", { name: "Back to group" }).click();
   await page.getByRole("button", { name: "Back to groups" }).click();
   await page.getByRole("button", { name: "Open Kuwait trip" }).click();
   await expect(

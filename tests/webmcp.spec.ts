@@ -1405,6 +1405,11 @@ test("keeps the manual group flow usable when document.modelContext is absent", 
   await expect(
     page.getByRole("heading", { name: "Manual fallback" }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page
+    .getByRole("navigation", { name: "App menu" })
+    .getByRole("button", { name: "Manage group" })
+    .click();
   await page.getByLabel("Add a person").fill("Sam");
   await page.getByRole("button", { name: "Add person" }).click();
   await expect(
@@ -1416,6 +1421,7 @@ test("keeps the manual group flow usable when document.modelContext is absent", 
   await page.getByRole("button", { name: "Restore Sam" }).click();
   await page.getByRole("button", { name: "Restore person" }).click();
   await expect(page.getByText("Sam (archived)")).toHaveCount(0);
+  await page.getByRole("button", { name: "Back to group" }).click();
 
   await page.getByLabel("Description").fill("Custom dinner");
   await page.getByLabel("Amount (EUR)").fill("10.00");
