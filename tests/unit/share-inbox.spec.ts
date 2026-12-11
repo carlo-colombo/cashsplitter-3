@@ -1,6 +1,9 @@
 import { IDBFactory } from "fake-indexeddb";
 import { expect, test } from "vitest";
-import { previewPendingImportCommand } from "../../src/application/pending-import";
+import {
+  previewPendingImportCommand,
+  previewPendingShareCommand,
+} from "../../src/application/pending-import";
 import type { GroupRecord, GroupSummary } from "../../src/domain/groups";
 import { createShareInbox } from "../../src/pwa/share-inbox";
 import {
@@ -66,6 +69,42 @@ test("rejects malformed inbox content without changing group storage", async () 
   ).resolves.toMatchObject({
     success: false,
     errors: ["The group bundle is not valid JSON."],
+  });
+  await expect(repository.listGroups()).resolves.toEqual([]);
+});
+
+test("routes an inboxed Splitwise CSV to the Splitwise preview without writing", async () => {
+  const database = new IDBFactory();
+  const repository = createGroupRepository(database);
+  const shareInbox = createShareInbox(database);
+  await shareInbox.put({
+    id: "pending-splitwise-share",
+    files: [
+      {
+        name: "splitwise.csv",
+        type: "text/csv",
+        blob: new Blob([
+          "Date,Description,Category,Cost,Currency,Alex,Sam\n2026-03-01,Dinner,General,30.00,EUR,15.00,-15.00",
+        ]),
+      },
+    ],
+  });
+
+  const preview = await previewPendingShareCommand(
+    repository,
+    shareInbox,
+    "pending-splitwise-share",
+  );
+  expect(preview).toMatchObject({
+    success: true,
+    value: {
+      kind: "splitwise",
+      preview: {
+        groupName: "Imported from Splitwise",
+        currency: "EUR",
+        expenses: [{ summary: "Dinner · 2026-03-01 · €30.00" }],
+      },
+    },
   });
   await expect(repository.listGroups()).resolves.toEqual([]);
 });

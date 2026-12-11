@@ -13,7 +13,7 @@ import {
   createGroupCommand,
   deleteGroupCommand,
 } from "../application/groups";
-import { previewPendingImportCommand } from "../application/pending-import";
+import { previewPendingShareCommand } from "../application/pending-import";
 import {
   confirmSplitwiseImportCommand,
   previewSplitwiseImportCommand,
@@ -292,10 +292,13 @@ export function App({
     const shareError = url.searchParams.get("share-error");
     if (!pendingId) {
       if (shareError) {
+        navigate({ name: "import" }, { replace: true });
         setImportError(
           shareError === "missing-file"
-            ? "No bundle file was received from the share sheet."
-            : "Could not receive the shared bundle. Choose it with the file picker instead.",
+            ? "No file was received from the share sheet."
+            : shareError === "unsupported-file"
+              ? "That file type cannot be imported. Share a CashSplitter bundle (.json) or a Splitwise CSV."
+              : "Could not receive the shared file. Choose it with the file picker instead.",
         );
         clearShareTargetRoute();
       }
@@ -305,7 +308,7 @@ export function App({
     let cancelled = false;
     navigate({ name: "import" }, { replace: true });
     setShareImportLoading(true);
-    void previewPendingImportCommand(repository, shareInbox, pendingId)
+    void previewPendingShareCommand(repository, shareInbox, pendingId)
       .then((result) => {
         if (cancelled) return;
         if (!result.success) {
@@ -313,6 +316,19 @@ export function App({
           void finishPendingShare(pendingId).catch((error: unknown) => {
             setImportError(
               `${result.errors.join(" ")} ${errorMessage(error, "Could not clear the share inbox.")}`,
+            );
+          });
+          return;
+        }
+        if (result.value.kind === "splitwise") {
+          setSplitwisePreview({
+            source: result.value.source,
+            value: result.value.preview,
+          });
+          setSplitwiseGroupName(result.value.preview.groupName);
+          void finishPendingShare(pendingId).catch((error: unknown) => {
+            setSplitwiseError(
+              errorMessage(error, "Could not clear the share inbox."),
             );
           });
           return;
@@ -326,7 +342,7 @@ export function App({
       .catch((error: unknown) => {
         if (!cancelled) {
           setImportError(
-            errorMessage(error, "Could not read the shared bundle."),
+            errorMessage(error, "Could not read the shared file."),
           );
         }
       })
@@ -1404,7 +1420,7 @@ export function App({
               </p>
               <label for="group-import-file">Group bundle file</label>
               {shareImportLoading && (
-                <p role="status">Validating shared bundle…</p>
+                <p role="status">Validating shared file…</p>
               )}
               <input
                 id="group-import-file"
