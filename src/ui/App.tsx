@@ -728,31 +728,6 @@ export function App({
               </section>
               <section aria-labelledby="manage-people-title">
                 <h3 id="manage-people-title">People</h3>
-                <p class="form-help">
-                  Adding and archiving people remains on the group page for now.
-                </p>
-              </section>
-              {saveError && (
-                <p class="error-message" role="alert">
-                  {saveError}
-                </p>
-              )}
-            </>
-          ) : selectedGroup ? (
-            <>
-              <button
-                class="secondary-button back-button"
-                type="button"
-                onClick={navigateHome}
-              >
-                Back to groups
-              </button>
-              <h2 id="group-title" ref={groupHeadingRef} tabIndex={-1}>
-                {selectedGroup.name}
-              </h2>
-              <p class="group-currency">Currency: {selectedGroup.currency}</p>
-              <section aria-labelledby="people-title">
-                <h3 id="people-title">People</h3>
                 <ul class="member-list">
                   {selectedGroup.members.map((member) => (
                     <li key={member.id}>
@@ -808,6 +783,38 @@ export function App({
                   <button type="submit">Add person</button>
                   <ValidationMessages messages={memberErrors} />
                 </form>
+              </section>
+              {saveError && (
+                <p class="error-message" role="alert">
+                  {saveError}
+                </p>
+              )}
+            </>
+          ) : selectedGroup ? (
+            <>
+              <button
+                class="secondary-button back-button"
+                type="button"
+                onClick={navigateHome}
+              >
+                Back to groups
+              </button>
+              <h2 id="group-title" ref={groupHeadingRef} tabIndex={-1}>
+                {selectedGroup.name}
+              </h2>
+              <p class="group-currency">Currency: {selectedGroup.currency}</p>
+              <section aria-labelledby="people-title">
+                <h3 id="people-title">People</h3>
+                <ul class="member-list">
+                  {selectedGroup.members.map((member) => (
+                    <li key={member.id}>
+                      <span>
+                        {member.name}
+                        {member.archived ? " (archived)" : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               </section>
               <ExpensePanel
                 key={selectedGroup.id}

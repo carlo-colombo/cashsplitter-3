@@ -13,6 +13,10 @@ test("creates a group, adds a person, then reloads and opens the saved group", a
     page.getByRole("heading", { name: "Weekend trip" }),
   ).toBeVisible();
   await expect(page.getByText("Currency: USD")).toBeVisible();
+  await expect(page.getByLabel("Add a person")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Archive Alex" })).toHaveCount(
+    0,
+  );
   expect(
     await page
       .getByRole("region", { name: "People" })
@@ -21,8 +25,17 @@ test("creates a group, adds a person, then reloads and opens the saved group", a
       .allTextContents(),
   ).toEqual(expect.arrayContaining(["Alex", "Sam"]));
 
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page
+    .getByRole("navigation", { name: "App menu" })
+    .getByRole("button", { name: "Manage group" })
+    .click();
+  await page.getByLabel("Add a person").fill("   ");
+  await page.getByRole("button", { name: "Add person" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Enter a person's name.");
   await page.getByLabel("Add a person").fill("Taylor");
   await page.getByRole("button", { name: "Add person" }).click();
+  await page.getByRole("button", { name: "Back to group" }).click();
   const people = page
     .getByRole("region", { name: "People" })
     .getByRole("listitem");
@@ -98,8 +111,14 @@ test("creates and reopens a group offline after the shell service worker is read
     page.getByRole("heading", { name: "Offline weekend" }),
   ).toBeVisible();
 
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page
+    .getByRole("navigation", { name: "App menu" })
+    .getByRole("button", { name: "Manage group" })
+    .click();
   await page.getByLabel("Add a person").fill("Sam");
   await page.getByRole("button", { name: "Add person" }).click();
+  await page.getByRole("button", { name: "Back to group" }).click();
   const people = page
     .getByRole("region", { name: "People" })
     .getByRole("listitem");

@@ -27,12 +27,14 @@ test("archives a member, settles their balance, and restores the same history id
   expect(blairId).toBeTruthy();
   expect(dinner).toBeTruthy();
 
+  await openManageGroup(page);
   await page.getByRole("button", { name: "Archive Blair" }).click();
   await page.getByRole("button", { name: "Archive person" }).click();
   await expect(page.getByText("Blair (archived)")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Restore Blair" }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Back to group" }).click();
   await expect(page.getByLabel("Paid by").locator("option")).toHaveCount(1);
   await expect(
     page
@@ -62,9 +64,11 @@ test("archives a member, settles their balance, and restores the same history id
   await expect(history.getByText("Blair paid Alex $5.00")).toBeVisible();
   await expect(history.getByRole("listitem")).toHaveCount(3);
 
+  await openManageGroup(page);
   await page.getByRole("button", { name: "Restore Blair" }).click();
   await page.getByRole("button", { name: "Restore person" }).click();
   await expect(page.getByText("Blair (archived)")).toHaveCount(0);
+  await page.getByRole("button", { name: "Back to group" }).click();
   await expect(
     page
       .getByRole("group", { name: "People sharing this expense" })
@@ -91,6 +95,14 @@ test("archives a member, settles their balance, and restores the same history id
     ),
   ).toHaveLength(1);
 });
+
+async function openManageGroup(page: Page) {
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page
+    .getByRole("navigation", { name: "App menu" })
+    .getByRole("button", { name: "Manage group" })
+    .click();
+}
 
 async function readStoredRecords(page: Page) {
   return page.evaluate(
