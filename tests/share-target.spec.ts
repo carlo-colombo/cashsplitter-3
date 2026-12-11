@@ -21,6 +21,7 @@ test("receives a shared bundle into the preview and cleans it up on cancel or co
   const bundle = validBundleSource();
   await postSharedBundle(page, bundle);
   await expect(page).toHaveURL(/share-import=/);
+  await expect(page).toHaveURL(/#\/import$/);
   await expect(
     page.getByRole("heading", { name: "Import preview" }),
   ).toBeVisible();
@@ -32,6 +33,7 @@ test("receives a shared bundle into the preview and cleans it up on cancel or co
 
   await page.getByRole("button", { name: "Cancel import" }).click();
   await expect(page).not.toHaveURL(/share-import=/);
+  await expect(page).toHaveURL(/#\/$/);
   await expect(
     page.getByRole("heading", { name: "Import preview" }),
   ).toHaveCount(0);
