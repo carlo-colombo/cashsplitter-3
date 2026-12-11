@@ -63,6 +63,7 @@ export type GroupRepository = {
     factories: RecordFactories,
   ) => Promise<void>;
   appendMemberStatus: (record: MemberStatusChangedRecord) => Promise<void>;
+  deleteGroup: (groupId: string) => Promise<void>;
 };
 
 function assertGroupImportAvailable(
@@ -880,6 +881,28 @@ export function createGroupRepository(
     });
   }
 
+  async function deleteGroup(groupId: string): Promise<void> {
+    const database = await openDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(recordStoreName, "readwrite");
+      const store = transaction.objectStore(recordStoreName);
+      const existingRecords = store.getAll();
+
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () =>
+        reject(transaction.error ?? new Error("Could not delete this group."));
+      transaction.onerror = () =>
+        reject(transaction.error ?? new Error("Could not delete this group."));
+
+      existingRecords.onsuccess = () => {
+        for (const record of existingRecords.result as StoredRecord[]) {
+          if (record.groupId === groupId) store.delete(record.id);
+        }
+      };
+      existingRecords.onerror = () => transaction.abort();
+    });
+  }
+
   function appendRecords(records: readonly GroupRecord[]): Promise<void> {
     return openDatabase().then(
       (database) =>
@@ -965,5 +988,6 @@ export function createGroupRepository(
     createGroup,
     addMembers,
     appendMemberStatus,
+    deleteGroup,
   };
 }

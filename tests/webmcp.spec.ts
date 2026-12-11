@@ -62,7 +62,7 @@ test("registers scoped schemas and safety hints through the injected registrar",
   expect(settled).toBe(false);
   finishRegistration();
   expect(await registration).toBe(true);
-  expect(await readiness[0]).toHaveLength(21);
+  expect(await readiness[0]).toHaveLength(22);
   expect(registrations.map(({ tool }) => tool.name)).toEqual([
     "list_groups",
     "create_group",
@@ -80,6 +80,7 @@ test("registers scoped schemas and safety hints through the injected registrar",
     "preview_group_merge",
     "confirm_group_merge",
     "export_group_bundle",
+    "delete_group",
     "navigate_home",
     "check_updates",
     "apply_update",
@@ -231,6 +232,9 @@ test("registers scoped schemas and safety hints through the injected registrar",
   expect(tools.get("export_group_bundle")?.annotations).toEqual({
     consequentialHint: true,
     untrustedContentHint: true,
+  });
+  expect(tools.get("delete_group")?.annotations).toEqual({
+    consequentialHint: true,
   });
   expect(tools.get("apply_update")?.annotations).toEqual({
     consequentialHint: true,
@@ -385,6 +389,16 @@ test("registers scoped schemas and safety hints through the injected registrar",
   });
   expect(tools.get("export_group_bundle")?.outputSchema).toMatchObject({
     properties: { bundle: { type: "string" } },
+    required: ["status"],
+  });
+  expect(tools.get("delete_group")?.inputSchema).toMatchObject({
+    required: ["groupId"],
+    additionalProperties: false,
+  });
+  expect(tools.get("delete_group")?.outputSchema).toMatchObject({
+    properties: {
+      status: { type: "string", enum: ["deleted", "cancelled"] },
+    },
     required: ["status"],
   });
   expect(tools.get("list_groups")?.outputSchema).toMatchObject({
@@ -1107,6 +1121,43 @@ test("confirms group-scoped bundle exposure and returns only the selected group'
   expect(setup.writes).toEqual([]);
 });
 
+test("requires explicit confirmation before deleting a group", async () => {
+  const setup = makeDependencies();
+  setup.groups.push({
+    id: "group-2",
+    name: "Kept group",
+    currency: "USD",
+    minorUnitDigits: 2,
+    members: [{ id: "member-2", name: "Sam" }],
+  });
+  setup.confirmAnswers.push(false, true);
+  const registrar = collectTools();
+  await registerWebMcpTools(registrar.registrar, setup.dependencies);
+  const invoke = (groupId: string) =>
+    registrar.tools
+      .get("delete_group")
+      ?.execute({ groupId }, { signal: new AbortController().signal });
+
+  await expect(invoke("missing-group")).rejects.toThrow(
+    "Choose a saved group.",
+  );
+  await expect(invoke("group-1")).resolves.toEqual({ status: "cancelled" });
+  expect(setup.groups.map(({ id }) => id)).toEqual(["group-1", "group-2"]);
+  expect(setup.writes).toEqual([]);
+  expect(setup.homeNavigations).toBe(0);
+
+  await expect(invoke("group-1")).resolves.toEqual({
+    status: "deleted",
+    groupId: "group-1",
+  });
+  expect(setup.groups.map(({ id }) => id)).toEqual(["group-2"]);
+  expect(setup.writes).toEqual(["delete:group-1"]);
+  expect(setup.homeNavigations).toBe(1);
+  expect(setup.confirmations).toHaveLength(2);
+  expect(setup.confirmations[0]).toContain("whole ledger history");
+  expect(setup.confirmations[0]).toContain("no undo");
+});
+
 test("returns minimal group data and routes accepted operations through shared commands", async () => {
   const setup = makeDependencies();
   setup.confirmAnswers.push(true, true, true, true, true, true);
@@ -1493,6 +1544,7 @@ test("smoke-tests tool registration when the browser supports WebMCP", async ({
         "preview_group_merge",
         "confirm_group_merge",
         "export_group_bundle",
+        "delete_group",
         "navigate_home",
         "check_updates",
         "apply_update",
@@ -1801,6 +1853,27 @@ function makeDependencies() {
       else delete member.archived;
       groupRecords.push(structuredClone(record));
       writes.push(`status:${record.groupId}:${record.status}`);
+    },
+    deleteGroup: async (groupId) => {
+      const index = groups.findIndex((group) => group.id === groupId);
+      if (index < 0) throw new Error("Choose a saved group.");
+      groups.splice(index, 1);
+      for (const records of [
+        groupRecords,
+        expenses,
+        settlements,
+        corrections,
+      ]) {
+        for (
+          let recordIndex = records.length - 1;
+          recordIndex >= 0;
+          recordIndex -= 1
+        ) {
+          if (records[recordIndex].groupId === groupId)
+            records.splice(recordIndex, 1);
+        }
+      }
+      writes.push(`delete:${groupId}`);
     },
   };
 
