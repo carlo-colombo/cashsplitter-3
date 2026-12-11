@@ -1,6 +1,6 @@
 # CashSplitter 3 — Implementation backlog
 
-**Status:** 39 tasks total: 38 `DONE` (CS3-00–CS3-17, CS3-19–CS3-38), 0 `IN_PROGRESS`, 0 `READY`, and 1 `BLOCKED` (CS3-18). CS3-18 is blocked pending a compatible upstream deploy-pages release. CS3-20 and CS3-21 ran sequentially because they shared the shell UI and styles. Task status and detailed scope live in each linked task file.
+**Status:** 40 tasks total: 38 `DONE` (CS3-00–CS3-17, CS3-19–CS3-38), 0 `IN_PROGRESS`, 1 `READY` (CS3-39), and 1 `BLOCKED` (CS3-18). CS3-18 is blocked pending a compatible upstream deploy-pages release. CS3-20 and CS3-21 ran sequentially because they shared the shell UI and styles. Task status and detailed scope live in each linked task file.
 
 ## Workflow
 
@@ -77,3 +77,4 @@
 - [CS3-36 — Credits: licenses, blog link, and copyright](CS3-36.md)
 - [CS3-37 — Show DiceBear avatars for payers and settlements in the ledger](CS3-37.md)
 - [CS3-38 — Show the group avatar centered at the top of the group page](CS3-38.md)
+- [CS3-39 — Load test with 20 groups of 110 ledger entries](CS3-39.md)
