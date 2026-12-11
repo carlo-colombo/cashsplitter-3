@@ -13,7 +13,6 @@ import {
   formatMinorUnits,
   type LedgerRecord,
   parseMinorUnits,
-  projectExpenseBalances,
   splitByRatio,
   splitCustom,
   splitEqual,
@@ -85,11 +84,6 @@ export function ExpensePanel({
       memberId,
       ratioWeights[memberId] ?? "1",
     ]),
-  );
-  const balances = projectExpenseBalances(
-    ledgerRecords,
-    group.id,
-    group.members,
   );
   const corrections = ledgerRecords.filter(
     (record): record is ExpenseCorrectionRecord =>
@@ -477,25 +471,6 @@ export function ExpensePanel({
             </p>
           )}
         </form>
-      </section>
-
-      <section aria-labelledby="balances-title">
-        <h3 id="balances-title">Balances</h3>
-        {balances.success ? (
-          <ul class="balance-list">
-            {balances.value.map(({ memberId, balance }) => (
-              <li key={memberId}>
-                {balance > 0
-                  ? `${names.get(memberId)} is owed ${formatMinorUnits(balance, group.minorUnitDigits, group.currency)}`
-                  : balance < 0
-                    ? `${names.get(memberId)} owes ${formatMinorUnits(-balance, group.minorUnitDigits, group.currency)}`
-                    : `${names.get(memberId)} is settled`}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <ValidationMessages messages={balances.errors} />
-        )}
       </section>
 
       <section aria-labelledby="ledger-history-title">

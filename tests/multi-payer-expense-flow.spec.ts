@@ -25,7 +25,7 @@ test("records one expense paid by two people and rejects a mismatched payer tota
   await expect(history.getByRole("listitem")).toContainText("Paid by");
   await expect(history.getByRole("listitem")).toContainText("$60.00");
   await expect(history.getByRole("listitem")).toContainText("$40.00");
-  const balances = page.getByRole("region", { name: "Balances" });
+  const balances = page.getByRole("region", { name: "People" });
   const balanceItems = balances.getByRole("listitem");
   await expect(balanceItems).toHaveCount(3);
   expect(await zeroSumBalanceCents(await balanceItems.allTextContents())).toBe(

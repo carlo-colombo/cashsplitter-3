@@ -51,15 +51,17 @@ test("archives a member, settles their balance, and restores the same history id
   await page.getByLabel("Amount (USD)", { exact: true }).fill("4.00");
   await page.getByLabel("Paid by").selectOption({ label: "Alex" });
   await page.getByRole("button", { name: "Post expense" }).click();
-  const balances = page.getByRole("region", { name: "Balances" });
-  await expect(balances.getByText("Blair owes $5.00")).toBeVisible();
+  const people = page.getByRole("region", { name: "People" });
+  await expect(people.getByText("Blair (archived)")).toBeVisible();
+  await expect(people.getByText(/Blair owes/)).toHaveCount(0);
 
   await page.getByRole("button", { name: "Settle up" }).click();
   await page.getByLabel("Debtor").selectOption({ label: "Blair owes $5.00" });
   await page.getByLabel("Creditor").selectOption({ label: "Alex" });
   await page.getByLabel("Settlement amount (USD)").fill("5.00");
   await page.getByRole("button", { name: "Post settlement" }).click();
-  await expect(balances.getByText("Blair is settled")).toBeVisible();
+  await expect(people.getByText("Alex settled")).toBeVisible();
+  await expect(people.getByText(/Blair owes/)).toHaveCount(0);
   const history = page.getByRole("region", { name: "Ledger history" });
   await expect(history.getByText("Dinner")).toBeVisible();
   await expect(history.getByText("Blair paid Alex $5.00")).toBeVisible();

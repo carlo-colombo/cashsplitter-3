@@ -273,6 +273,10 @@ h1 {
   border-bottom: 1px solid rgb(73 64 120 / 15%);
 }
 
+.member-balance {
+  color: var(--muted-ink);
+}
+
 .group-form {
   display: grid;
   gap: 0.5rem;
@@ -380,7 +384,6 @@ h1 {
 }
 
 .share-preview ul,
-.balance-list,
 .expense-history {
   display: grid;
   gap: 0.5rem;

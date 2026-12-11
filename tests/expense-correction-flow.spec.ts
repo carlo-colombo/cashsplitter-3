@@ -17,7 +17,7 @@ test("corrects an expense from its ledger entry while keeping the original in hi
   await postExpense(page, "Dinner", "USD", "10.00", "Alex");
 
   const history = page.getByRole("region", { name: "Ledger history" });
-  const balances = page.getByRole("region", { name: "Balances" });
+  const balances = page.getByRole("region", { name: "People" });
   await expect(history.getByRole("listitem")).toHaveCount(1);
   await expect(balances.getByText("Alex is owed")).toBeVisible();
   await expect(
@@ -65,7 +65,9 @@ test("corrects an expense from its ledger entry while keeping the original in hi
   await expect(history.getByRole("button", { name: /^Correct / })).toHaveCount(
     0,
   );
-  await expect(balances.getByText("Alex is settled")).toBeVisible();
+  await expect(balances.getByText("Alex settled")).toBeVisible();
+  await expect(balances.getByText("Blair settled")).toBeVisible();
+  await expect(balances.getByText("Casey settled")).toBeVisible();
 
   await page.goto(correctionUrl);
   await expect(page.getByRole("alert")).toHaveText(
