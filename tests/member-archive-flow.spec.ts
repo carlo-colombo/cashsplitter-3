@@ -52,6 +52,7 @@ test("archives a member, settles their balance, and restores the same history id
   const balances = page.getByRole("region", { name: "Balances" });
   await expect(balances.getByText("Blair owes $5.00")).toBeVisible();
 
+  await page.getByRole("button", { name: "Settle up" }).click();
   await page.getByLabel("Debtor").selectOption({ label: "Blair owes $5.00" });
   await page.getByLabel("Creditor").selectOption({ label: "Alex" });
   await page.getByLabel("Settlement amount (USD)").fill("5.00");
