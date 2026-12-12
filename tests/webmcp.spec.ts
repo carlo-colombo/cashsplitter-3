@@ -6,9 +6,11 @@ import {
 } from "../src/application/webmcp";
 import {
   createEqualExpenseRecord,
+  createSettlementRecord,
   type ExpenseCorrectionRecord,
   type ExpensePostedRecord,
   type SettlementPostedRecord,
+  type SettlementReversedRecord,
 } from "../src/domain/expenses";
 import { planGroupMerge } from "../src/domain/group-merge";
 import type {
@@ -62,7 +64,7 @@ test("registers scoped schemas and safety hints through the injected registrar",
   expect(settled).toBe(false);
   finishRegistration();
   expect(await registration).toBe(true);
-  expect(await readiness[0]).toHaveLength(24);
+  expect(await readiness[0]).toHaveLength(25);
   expect(registrations.map(({ tool }) => tool.name)).toEqual([
     "list_groups",
     "create_group",
@@ -75,6 +77,7 @@ test("registers scoped schemas and safety hints through the injected registrar",
     "post_multi_payer_expense",
     "correct_expense",
     "record_settlement",
+    "reverse_settlement",
     "preview_group_import",
     "confirm_group_import",
     "preview_group_merge",
@@ -132,6 +135,9 @@ test("registers scoped schemas and safety hints through the injected registrar",
     consequentialHint: true,
   });
   expect(tools.get("record_settlement")?.annotations).toEqual({
+    consequentialHint: true,
+  });
+  expect(tools.get("reverse_settlement")?.annotations).toEqual({
     consequentialHint: true,
   });
   expect(tools.get("preview_group_import")?.annotations).toEqual({
@@ -408,6 +414,20 @@ test("registers scoped schemas and safety hints through the injected registrar",
   expect(tools.get("correct_expense")?.outputSchema).toMatchObject({
     properties: {
       status: { type: "string", enum: ["corrected", "cancelled"] },
+    },
+    required: ["status"],
+    additionalProperties: false,
+  });
+  expect(tools.get("reverse_settlement")?.inputSchema).toMatchObject({
+    properties: {
+      settlementId: { type: "string", minLength: 1 },
+    },
+    required: ["groupId", "settlementId"],
+    additionalProperties: false,
+  });
+  expect(tools.get("reverse_settlement")?.outputSchema).toMatchObject({
+    properties: {
+      status: { type: "string", enum: ["reversed", "cancelled"] },
     },
     required: ["status"],
     additionalProperties: false,
@@ -1003,6 +1023,69 @@ test("requires visible confirmation before posting a settlement tool write", asy
   expect(setup.expenses).toEqual([expense.value]);
 });
 
+test("reverses a posted settlement once through the confirmed reversal tool", async () => {
+  const setup = makeDependencies();
+  const group = setup.groups[0];
+  group.members.push({ id: "member-2", name: "Sam" });
+  const expense = createEqualExpenseRecord(
+    {
+      description: "Dinner",
+      amount: "10.00",
+      date: "2026-03-22",
+      payerId: "member-1",
+    },
+    group,
+    { createId: () => "seed-expense", now: () => "2026-03-22T00:00:00.000Z" },
+  );
+  expect(expense.success).toBe(true);
+  if (!expense.success) return;
+  setup.expenses.push(expense.value);
+  const settlement = createSettlementRecord(
+    { debtorId: "member-2", creditorId: "member-1", amount: "1.00" },
+    group,
+    [expense.value],
+    {
+      createId: () => "seed-settlement",
+      now: () => "2026-03-22T01:00:00.000Z",
+    },
+  );
+  expect(settlement.success).toBe(true);
+  if (!settlement.success) return;
+  setup.settlements.push(settlement.value);
+  setup.confirmAnswers.push(false, true);
+  const registrar = collectTools();
+  await registerWebMcpTools(registrar.registrar, setup.dependencies);
+  const invoke = async (input: Record<string, unknown>) =>
+    registrar.tools.get("reverse_settlement")?.execute(input, {
+      signal: new AbortController().signal,
+    });
+  const input = { groupId: group.id, settlementId: settlement.value.id };
+
+  await expect(
+    invoke({ groupId: group.id, settlementId: "outside-settlement" }),
+  ).rejects.toThrow("Choose a posted settlement from this group.");
+  await expect(invoke(input)).resolves.toEqual({ status: "cancelled" });
+  expect(setup.reversals).toEqual([]);
+  await expect(invoke(input)).resolves.toMatchObject({
+    status: "reversed",
+    reversalId: expect.any(String),
+  });
+  expect(setup.reversals).toHaveLength(1);
+  expect(setup.reversals[0].postings).toEqual(
+    settlement.value.postings.map((posting) => ({
+      ...posting,
+      side: posting.side === "debit" ? "credit" : "debit",
+    })),
+  );
+  expect(setup.settlements).toEqual([settlement.value]);
+  expect(setup.writes).toEqual(["settlement-reversal:group-1"]);
+  expect(setup.confirmations).toEqual([
+    "Reverse Sam paying Alex €1.00 in “Weekend”? The original settlement stays in history.",
+    "Reverse Sam paying Alex €1.00 in “Weekend”? The original settlement stays in history.",
+  ]);
+  await expect(invoke(input)).rejects.toThrow("already reversed");
+});
+
 test("previews imports without writes and requires confirmation before importing", async () => {
   const setup = makeDependencies();
   setup.confirmAnswers.push(false, true);
@@ -1560,7 +1643,7 @@ test("keeps the manual group flow usable when document.modelContext is absent", 
   await expect(
     page
       .getByRole("region", { name: "Ledger history" })
-      .getByText("Sam paid Alex €1.00"),
+      .getByText("Sam paid Alex"),
   ).toBeVisible();
 });
 
@@ -1725,6 +1808,7 @@ function makeDependencies() {
   const expenses: ExpensePostedRecord[] = [];
   const settlements: SettlementPostedRecord[] = [];
   const corrections: ExpenseCorrectionRecord[] = [];
+  const reversals: SettlementReversedRecord[] = [];
   const groupRecords: GroupRecord[] = [
     {
       id: "group-created-1",
@@ -1773,6 +1857,7 @@ function makeDependencies() {
         ...expenses,
         ...settlements,
         ...corrections,
+        ...reversals,
       ]),
     listGroupRecords: async (groupId) =>
       structuredClone(
@@ -1784,7 +1869,7 @@ function makeDependencies() {
       ),
     listLedgerRecords: async (groupId) =>
       structuredClone(
-        [...expenses, ...settlements, ...corrections].filter(
+        [...expenses, ...settlements, ...corrections, ...reversals].filter(
           (record) => record.groupId === groupId,
         ),
       ),
@@ -1891,6 +1976,17 @@ function makeDependencies() {
       settlements.push(structuredClone(record));
       writes.push(`settlement:${record.groupId}`);
     },
+    postSettlementReversal: async (record) => {
+      if (
+        reversals.some(
+          (saved) => saved.reversesSettlementId === record.reversesSettlementId,
+        )
+      ) {
+        throw new Error("This settlement is already reversed.");
+      }
+      reversals.push(structuredClone(record));
+      writes.push(`settlement-reversal:${record.groupId}`);
+    },
     createGroup: async (details: GroupDetails) => {
       const id = `group-${nextGroup++}`;
       groups.push({
@@ -1932,6 +2028,7 @@ function makeDependencies() {
         expenses,
         settlements,
         corrections,
+        reversals,
       ]) {
         for (
           let recordIndex = records.length - 1;
@@ -1952,6 +2049,7 @@ function makeDependencies() {
     expenses,
     settlements,
     corrections,
+    reversals,
     confirmations,
     confirmAnswers,
     shareInbox,

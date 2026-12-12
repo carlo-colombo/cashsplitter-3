@@ -10,6 +10,7 @@ import {
   createRatioExpenseRecord,
   createSelectedEqualExpenseRecord,
   createSettlementRecord,
+  createSettlementReversal,
   isLedgerRecord,
   type LedgerRecord,
 } from "../../src/domain/expenses";
@@ -464,6 +465,88 @@ test("round-trips a correction and rejects non-inverse, duplicate, and orphaned 
   ).toMatchObject({
     success: false,
     errors: ["A correction must reference a posted expense in this group."],
+  });
+});
+
+test("round-trips a settlement reversal and rejects non-inverse, duplicate, and orphaned reversals", () => {
+  const { group, records } = fixture();
+  const ledgerRecords = records.filter(isLedgerRecord);
+  const settlement = ledgerRecords.find(
+    (record) => record.type === "settlement-posted",
+  );
+  if (!settlement) throw new Error("The fixture has no settlement.");
+  const reversal = createSettlementReversal(
+    { settlementId: settlement.id },
+    group,
+    ledgerRecords,
+    {
+      createId: () => "settlement-reversal-1",
+      now: () => "2026-03-24T00:00:00.000Z",
+    },
+  );
+  expect(reversal.success).toBe(true);
+  if (!reversal.success) return;
+
+  const bundle = createGroupBundle(
+    group,
+    [...records, reversal.value.reversal],
+    "2026-03-25T00:00:00.000Z",
+  );
+  expect(bundle.success).toBe(true);
+  if (!bundle.success) return;
+  expect(decodeGroupBundle(serializeGroupBundle(bundle.value))).toEqual(bundle);
+
+  const tampered = {
+    ...reversal.value.reversal,
+    postings: reversal.value.reversal.postings.map((posting, index) =>
+      index === 0 ? { ...posting, amount: posting.amount + 1 } : posting,
+    ),
+  };
+  expect(
+    decodeGroupBundle(
+      JSON.stringify({
+        ...bundle.value,
+        records: [...records, tampered],
+      }),
+    ),
+  ).toMatchObject({
+    success: false,
+    errors: [
+      "Settlement reversal postings must exactly reverse the original settlement.",
+    ],
+  });
+
+  expect(
+    decodeGroupBundle(
+      JSON.stringify({
+        ...bundle.value,
+        records: [
+          ...records,
+          reversal.value.reversal,
+          { ...reversal.value.reversal, id: "settlement-reversal-2" },
+        ],
+      }),
+    ),
+  ).toMatchObject({
+    success: false,
+    errors: ["A settlement can be reversed only once."],
+  });
+
+  expect(
+    decodeGroupBundle(
+      JSON.stringify({
+        ...bundle.value,
+        records: [
+          ...records.filter((record) => record.id !== settlement.id),
+          reversal.value.reversal,
+        ],
+      }),
+    ),
+  ).toMatchObject({
+    success: false,
+    errors: [
+      "A settlement reversal must reference a posted settlement in this group.",
+    ],
   });
 });
 

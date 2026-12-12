@@ -65,10 +65,21 @@ export type ExpenseCorrectionRecord = {
   postings: ExpensePosting[];
 };
 
+export type SettlementReversedRecord = {
+  id: string;
+  groupId: string;
+  type: "settlement-reversed";
+  schemaVersion: 1;
+  recordedAt: string;
+  reversesSettlementId: string;
+  postings: ExpensePosting[];
+};
+
 export type LedgerRecord =
   | ExpensePostedRecord
   | SettlementPostedRecord
-  | ExpenseCorrectionRecord;
+  | ExpenseCorrectionRecord
+  | SettlementReversedRecord;
 
 export type SettlementInput = {
   debtorId: string;
@@ -117,6 +128,10 @@ export type ExpenseCorrectionInput = {
   replacement?: SelectedEqualExpenseInput;
 };
 
+export type SettlementReversalInput = {
+  settlementId: string;
+};
+
 export type ExpenseBalance = { memberId: string; balance: number };
 
 export function isLedgerRecord(record: {
@@ -125,7 +140,8 @@ export function isLedgerRecord(record: {
   return (
     record.type === "expense-posted" ||
     record.type === "settlement-posted" ||
-    record.type === "expense-corrected"
+    record.type === "expense-corrected" ||
+    record.type === "settlement-reversed"
   );
 }
 
@@ -858,6 +874,103 @@ export function expenseCorrectionErrors(
   return errors;
 }
 
+export function createSettlementReversal(
+  input: SettlementReversalInput,
+  group: GroupSummary,
+  records: readonly LedgerRecord[],
+  factories: { createId: () => string; now: () => string },
+): Validation<{
+  original: SettlementPostedRecord;
+  reversal: SettlementReversedRecord;
+}> {
+  const original = records.find(
+    (record): record is SettlementPostedRecord =>
+      record.type === "settlement-posted" &&
+      record.id === input.settlementId &&
+      record.groupId === group.id,
+  );
+  if (!original) {
+    return {
+      success: false,
+      errors: ["Choose a posted settlement from this group."],
+    };
+  }
+  if (
+    records.some(
+      (record) =>
+        record.type === "settlement-reversed" &&
+        record.reversesSettlementId === original.id,
+    )
+  ) {
+    return { success: false, errors: ["This settlement is already reversed."] };
+  }
+  const historyErrors = settlementReversalErrors(records, group.id);
+  if (historyErrors.length > 0) {
+    return { success: false, errors: historyErrors };
+  }
+
+  const reversal: SettlementReversedRecord = {
+    id: factories.createId(),
+    groupId: group.id,
+    type: "settlement-reversed",
+    schemaVersion: 1,
+    recordedAt: factories.now(),
+    reversesSettlementId: original.id,
+    postings: inversePostings(original.postings),
+  };
+  const errors = settlementReversalErrors([...records, reversal], group.id);
+  if (errors.length > 0) return { success: false, errors };
+  return { success: true, value: { original, reversal } };
+}
+
+export function settlementReversalErrors(
+  records: readonly LedgerRecord[],
+  groupId: string,
+): string[] {
+  const errors: string[] = [];
+  const byId = new Map(records.map((record) => [record.id, record]));
+  const reversedSettlementIds = new Set<string>();
+
+  for (const record of records) {
+    if (record.type !== "settlement-reversed") continue;
+    if (
+      record.schemaVersion !== 1 ||
+      record.groupId !== groupId ||
+      !record.id.trim() ||
+      !record.reversesSettlementId.trim() ||
+      !Number.isFinite(Date.parse(record.recordedAt)) ||
+      !Array.isArray(record.postings)
+    ) {
+      errors.push("Ledger history contains an invalid settlement reversal.");
+      continue;
+    }
+
+    const original = byId.get(record.reversesSettlementId);
+    if (
+      original?.type !== "settlement-posted" ||
+      original.groupId !== groupId
+    ) {
+      errors.push(
+        "A settlement reversal must reference a posted settlement in this group.",
+      );
+      continue;
+    }
+    if (reversedSettlementIds.has(original.id)) {
+      errors.push("A settlement can be reversed only once.");
+      continue;
+    }
+    reversedSettlementIds.add(original.id);
+
+    if (!postingsAreInverse(record.postings, original.postings)) {
+      errors.push(
+        "Settlement reversal postings must exactly reverse the original settlement.",
+      );
+    }
+  }
+
+  return errors;
+}
+
 function postingsAreInverse(
   correction: readonly ExpensePosting[],
   original: readonly ExpensePosting[],
@@ -891,12 +1004,16 @@ export function projectExpenseBalances(
   }
 
   const balances = new Map(members.map(({ id }) => [id, 0]));
-  const errors: string[] = [...expenseCorrectionErrors(records, groupId)];
+  const errors: string[] = [
+    ...expenseCorrectionErrors(records, groupId),
+    ...settlementReversalErrors(records, groupId),
+  ];
   for (const record of records) {
     if (
       (record.type !== "expense-posted" &&
         record.type !== "settlement-posted" &&
-        record.type !== "expense-corrected") ||
+        record.type !== "expense-corrected" &&
+        record.type !== "settlement-reversed") ||
       record.schemaVersion !== 1 ||
       record.groupId !== groupId
     ) {

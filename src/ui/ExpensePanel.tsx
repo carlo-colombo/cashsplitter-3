@@ -6,6 +6,7 @@ import {
   postRatioSplitCommand,
   postSelectedEqualSplitCommand,
 } from "../application/expenses";
+import { postSettlementReversalCommand } from "../application/settlements";
 import {
   type ExpenseAllocation,
   type ExpenseCorrectionRecord,
@@ -14,6 +15,8 @@ import {
   formatMinorUnits,
   type LedgerRecord,
   parseMinorUnits,
+  type SettlementPostedRecord,
+  type SettlementReversedRecord,
   splitByRatio,
   splitCustom,
   splitEqual,
@@ -25,6 +28,7 @@ import type {
 } from "../domain/groups";
 import type { GroupRepository } from "../storage/groups";
 import { avatarDataUri } from "./avatars";
+import { ConfirmPanel } from "./ConfirmPanel";
 
 export function ExpensePanel({
   group,
@@ -53,6 +57,10 @@ export function ExpensePanel({
   const [errors, setErrors] = useState<string[]>([]);
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [reversalTarget, setReversalTarget] =
+    useState<SettlementPostedRecord | null>(null);
+  const [reversalErrors, setReversalErrors] = useState<string[]>([]);
+  const [reversalSaving, setReversalSaving] = useState(false);
   const names = new Map(group.members.map(({ id, name }) => [id, name]));
   const activeMembers = group.members.filter(({ archived }) => !archived);
   const parsedAmount = amount.trim()
@@ -91,6 +99,33 @@ export function ExpensePanel({
     (record): record is ExpenseCorrectionRecord =>
       record.type === "expense-corrected",
   );
+
+  async function confirmSettlementReversal() {
+    if (!reversalTarget) return;
+    setReversalErrors([]);
+    setReversalSaving(true);
+    try {
+      const result = await postSettlementReversalCommand(
+        repository,
+        group.id,
+        { settlementId: reversalTarget.id },
+        newRecordFactories(),
+      );
+      if (!result.success) {
+        setReversalErrors(result.errors);
+        return;
+      }
+      if ("cancelled" in result) return;
+      setReversalTarget(null);
+      await onPosted();
+    } catch (error) {
+      setReversalErrors([
+        errorMessage(error, "Could not save this settlement reversal."),
+      ]);
+    } finally {
+      setReversalSaving(false);
+    }
+  }
 
   async function handleSubmit(
     event: SubmitEvent & { currentTarget: HTMLFormElement },
@@ -234,6 +269,22 @@ export function ExpensePanel({
           record.type === "expense-posted",
       )
       .map((expense) => [expense.id, expense]),
+  );
+  const settlementById = new Map(
+    ledgerRecords
+      .filter(
+        (record): record is SettlementPostedRecord =>
+          record.type === "settlement-posted",
+      )
+      .map((settlement) => [settlement.id, settlement]),
+  );
+  const reversedSettlementIds = new Set(
+    ledgerRecords
+      .filter(
+        (record): record is SettlementReversedRecord =>
+          record.type === "settlement-reversed",
+      )
+      .map(({ reversesSettlementId }) => reversesSettlementId),
   );
 
   return (
@@ -582,13 +633,40 @@ export function ExpensePanel({
                   </li>
                 );
               }
+              if (record.type === "settlement-reversed") {
+                const reversed = settlementById.get(
+                  record.reversesSettlementId,
+                );
+                return (
+                  <li key={record.id}>
+                    <time class="history-date" datetime={date}>
+                      {date}
+                    </time>
+                    <div class="history-main">
+                      <strong>Settlement reversal</strong>
+                      <span>
+                        Reversed{" "}
+                        {reversed
+                          ? `${names.get(reversed.debtorId)} paid ${names.get(reversed.creditorId)}`
+                          : "a posted settlement"}
+                      </span>
+                    </div>
+                    <span class="history-amount">
+                      {reversed
+                        ? `−${formatMinorUnits(reversed.amount, reversed.minorUnitDigits, reversed.currency)}`
+                        : ""}
+                    </span>
+                  </li>
+                );
+              }
+              const reversed = reversedSettlementIds.has(record.id);
               return (
                 <li key={record.id}>
                   <time class="history-date" datetime={date}>
                     {date}
                   </time>
                   <div class="history-main">
-                    <strong>Settlement</strong>
+                    <strong>Settlement{reversed ? " (reversed)" : ""}</strong>
                     <span>
                       <img
                         class="avatar"
@@ -605,6 +683,48 @@ export function ExpensePanel({
                       />
                       {names.get(record.creditorId)}{" "}
                     </span>
+                    {!reversed && (
+                      <button
+                        class="secondary-button"
+                        type="button"
+                        aria-label={`Reverse ${names.get(record.debtorId)} paid ${names.get(record.creditorId)}`}
+                        onClick={() => {
+                          setReversalErrors([]);
+                          setReversalTarget(record);
+                        }}
+                      >
+                        Reverse
+                      </button>
+                    )}
+                    {reversalTarget?.id === record.id && (
+                      <ConfirmPanel
+                        titleId="settlement-reversal-confirm-title"
+                        title="Confirm settlement reversal"
+                        confirmLabel="Reverse settlement"
+                        busy={reversalSaving}
+                        onConfirm={() => void confirmSettlementReversal()}
+                        onCancel={() => setReversalTarget(null)}
+                      >
+                        <p>
+                          Reverse{" "}
+                          {formatMinorUnits(
+                            record.amount,
+                            record.minorUnitDigits,
+                            record.currency,
+                          )}{" "}
+                          from “{names.get(record.debtorId)} paid{" "}
+                          {names.get(record.creditorId)}”. The original
+                          settlement stays in history.
+                        </p>
+                        {reversalErrors.length > 0 && (
+                          <ul class="error-list" role="alert">
+                            {reversalErrors.map((message) => (
+                              <li key={message}>{message}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </ConfirmPanel>
+                    )}
                   </div>
                   <span class="history-amount">
                     {formatMinorUnits(

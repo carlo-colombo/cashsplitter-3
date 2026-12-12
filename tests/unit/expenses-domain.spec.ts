@@ -7,10 +7,12 @@ import {
   createRatioExpenseRecord,
   createSelectedEqualExpenseRecord,
   createSettlementRecord,
+  createSettlementReversal,
   expenseCorrectionErrors,
   formatMinorUnits,
   parseMinorUnits,
   projectExpenseBalances,
+  settlementReversalErrors,
   splitByRatio,
   splitCustom,
   splitEqual,
@@ -900,6 +902,119 @@ test("rejects invalid payer contributions without creating a record", () => {
       factories,
     ).success,
   ).toBe(false);
+});
+
+test("reverses a settlement exactly once with mirrored postings", () => {
+  const expense = createEqualExpenseRecord(
+    {
+      description: "Dinner",
+      amount: "10.00",
+      date: "2026-03-22",
+      payerId: "member-b",
+    },
+    group,
+    { createId: () => "expense-1", now: () => "2026-03-22T12:00:00.000Z" },
+  );
+  expect(expense.success).toBe(true);
+  if (!expense.success) return;
+  const settlement = createSettlementRecord(
+    { debtorId: "member-a", creditorId: "member-b", amount: "1.25" },
+    group,
+    [expense.value],
+    { createId: () => "settlement-1", now: () => "2026-03-22T13:00:00.000Z" },
+  );
+  expect(settlement.success).toBe(true);
+  if (!settlement.success) return;
+  const beforeSettlement = projectExpenseBalances(
+    [expense.value],
+    group.id,
+    group.members,
+  );
+
+  const reversal = createSettlementReversal(
+    { settlementId: settlement.value.id },
+    group,
+    [expense.value, settlement.value],
+    { createId: () => "reversal-1", now: () => "2026-03-23T00:00:00.000Z" },
+  );
+  expect(reversal.success).toBe(true);
+  if (!reversal.success) return;
+  expect(reversal.value.reversal).toMatchObject({
+    type: "settlement-reversed",
+    groupId: group.id,
+    reversesSettlementId: settlement.value.id,
+  });
+  expect(reversal.value.reversal.postings).toEqual(
+    settlement.value.postings.map((posting) => ({
+      ...posting,
+      side: posting.side === "debit" ? "credit" : "debit",
+    })),
+  );
+  expect(
+    settlementReversalErrors(
+      [expense.value, settlement.value, reversal.value.reversal],
+      group.id,
+    ),
+  ).toEqual([]);
+  expect(
+    projectExpenseBalances(
+      [expense.value, settlement.value, reversal.value.reversal],
+      group.id,
+      group.members,
+    ),
+  ).toEqual(beforeSettlement);
+
+  expect(
+    createSettlementReversal(
+      { settlementId: settlement.value.id },
+      group,
+      [expense.value, settlement.value, reversal.value.reversal],
+      { createId: () => "reversal-2", now: () => "2026-03-24T00:00:00.000Z" },
+    ),
+  ).toMatchObject({
+    success: false,
+    errors: ["This settlement is already reversed."],
+  });
+
+  const foreignSettlement = {
+    ...settlement.value,
+    id: "foreign-settlement",
+    groupId: "another-group",
+  };
+  expect(
+    createSettlementReversal(
+      { settlementId: foreignSettlement.id },
+      group,
+      [foreignSettlement],
+      { createId: () => "reversal-3", now: () => "2026-03-24T00:00:00.000Z" },
+    ),
+  ).toMatchObject({
+    success: false,
+    errors: ["Choose a posted settlement from this group."],
+  });
+  expect(
+    settlementReversalErrors(
+      [foreignSettlement, reversal.value.reversal],
+      group.id,
+    ),
+  ).toContain(
+    "A settlement reversal must reference a posted settlement in this group.",
+  );
+
+  const tampered = {
+    ...reversal.value.reversal,
+    postings: reversal.value.reversal.postings.map((posting, index) =>
+      index === 0 ? { ...posting, amount: posting.amount + 1 } : posting,
+    ),
+  };
+  expect(
+    settlementReversalErrors(
+      [expense.value, settlement.value, tampered],
+      group.id,
+    ),
+  ).toEqual([
+    "Settlement reversal postings must exactly reverse the original settlement.",
+  ]);
 });
 
 test("appends one exact expense reversal with an optional replacement", () => {

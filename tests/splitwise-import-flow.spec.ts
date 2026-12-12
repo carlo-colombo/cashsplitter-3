@@ -73,7 +73,7 @@ test("previews a Splitwise CSV, cancels without writes, imports, and rejects a d
   ).toContainText("Dinner");
   await expect(
     page.getByRole("region", { name: "Ledger history" }),
-  ).toContainText("Alex paid Sam €5.00");
+  ).toContainText(/Alex paid Sam[\s\S]*€5\.00/);
 
   await page.getByRole("button", { name: "Back to groups" }).click();
   await expect(
