@@ -547,52 +547,38 @@ export function ExpensePanel({
                   </li>
                 );
               }
-              return record.type === "expense-corrected" ? (
-                <li key={record.id}>
-                  <time
-                    class="history-date"
-                    datetime={record.recordedAt.slice(0, 10)}
-                  >
-                    {record.recordedAt.slice(0, 10)}
-                  </time>
-                  <div class="history-main">
-                    <strong>Correction · reversal</strong>
-                    <span>
-                      Reversed{" "}
-                      {expenseById.get(record.reversesExpenseId)
-                        ? `“${expenseById.get(record.reversesExpenseId)?.description}” for ${formatMinorUnits(
-                            expenseById.get(record.reversesExpenseId)?.total ??
-                              0,
-                            expenseById.get(record.reversesExpenseId)
-                              ?.minorUnitDigits ?? group.minorUnitDigits,
-                            expenseById.get(record.reversesExpenseId)
-                              ?.currency ?? group.currency,
-                          )}`
-                        : "a posted expense"}
-                      {record.replacementExpenseId
-                        ? " · replacement posted"
+              const date = record.recordedAt.slice(0, 10);
+              if (record.type === "expense-corrected") {
+                const reversed = expenseById.get(record.reversesExpenseId);
+                return (
+                  <li key={record.id}>
+                    <time class="history-date" datetime={date}>
+                      {date}
+                    </time>
+                    <div class="history-main">
+                      <strong>Correction</strong>
+                      <span>
+                        Reversed{" "}
+                        {reversed
+                          ? `“${reversed.description}”`
+                          : "a posted expense"}
+                        {record.replacementExpenseId
+                          ? " · replacement posted"
+                          : ""}
+                      </span>
+                    </div>
+                    <span class="history-amount">
+                      {reversed
+                        ? `−${formatMinorUnits(reversed.total, reversed.minorUnitDigits, reversed.currency)}`
                         : ""}
                     </span>
-                  </div>
-                  <span class="history-amount">
-                    {expenseById.get(record.reversesExpenseId)
-                      ? formatMinorUnits(
-                          expenseById.get(record.reversesExpenseId)?.total ?? 0,
-                          expenseById.get(record.reversesExpenseId)
-                            ?.minorUnitDigits ?? group.minorUnitDigits,
-                          expenseById.get(record.reversesExpenseId)?.currency ??
-                            group.currency,
-                        )
-                      : ""}
-                  </span>
-                </li>
-              ) : (
+                  </li>
+                );
+              }
+              return (
                 <li key={record.id}>
-                  <time
-                    class="history-date"
-                    datetime={record.recordedAt.slice(0, 10)}
-                  >
-                    {record.recordedAt.slice(0, 10)}
+                  <time class="history-date" datetime={date}>
+                    {date}
                   </time>
                   <div class="history-main">
                     <strong>Settlement</strong>
