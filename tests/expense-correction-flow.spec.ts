@@ -61,7 +61,20 @@ test("corrects an expense from its ledger entry while keeping the original in hi
 
   await expect(history.getByRole("listitem")).toHaveCount(2);
   await expect(history.getByText("Dinner (corrected)")).toBeVisible();
-  await expect(history.getByText("Correction · reversal")).toBeVisible();
+  const correctionEntry = history
+    .getByRole("listitem")
+    .filter({ hasText: "Correction" });
+  await expect(correctionEntry.locator("strong")).toHaveText("Correction");
+  await expect(correctionEntry).toContainText("Reversed “Dinner”");
+  await expect(correctionEntry.locator("time")).toHaveText(todayIso());
+  await expect(correctionEntry.locator(".history-amount")).toHaveText(
+    "−$10.00",
+  );
+  const dinnerEntry = history
+    .getByRole("listitem")
+    .filter({ hasText: "Dinner (corrected)" });
+  await expect(dinnerEntry.locator("time")).toHaveText(todayIso());
+  await expect(dinnerEntry.locator(".history-amount")).toHaveText("$10.00");
   await expect(history.getByRole("button", { name: /^Correct / })).toHaveCount(
     0,
   );
@@ -105,6 +118,15 @@ test("hides Correct for corrected and replacement entries and rejects direct cor
   await expect(history.getByRole("listitem")).toHaveCount(3);
   await expect(history.getByText("Dinner (corrected)")).toBeVisible();
   await expect(history.getByText("Dinner fixed (replacement)")).toBeVisible();
+  const correctionEntry = history
+    .getByRole("listitem")
+    .filter({ hasText: "Correction" });
+  await expect(correctionEntry.locator("time")).toHaveText("2026-03-22");
+  await expect(correctionEntry).toContainText("Reversed “Dinner”");
+  await expect(correctionEntry).toContainText("replacement posted");
+  await expect(correctionEntry.locator(".history-amount")).toHaveText(
+    "−$10.00",
+  );
   await expect(history.getByRole("button", { name: /^Correct / })).toHaveCount(
     0,
   );
@@ -173,6 +195,11 @@ function groupIdFromUrl(url: string): string {
   const match = new URL(url).hash.match(/^#\/group\/([^/]+)/);
   if (!match) throw new Error(`No group id in ${url}`);
   return decodeURIComponent(match[1]);
+}
+
+function todayIso(): string {
+  const date = new Date();
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
 function correctionBundle(): {

@@ -45,6 +45,9 @@ test("posts partial and full repayments without changing expense history", async
   const settlementEntry = history
     .getByRole("listitem")
     .filter({ hasText: "Settlement" });
+  await expect(settlementEntry.locator("strong")).toHaveText("Settlement");
+  await expect(settlementEntry).toContainText("Blair paid Alex");
+  await expect(settlementEntry.locator("img.avatar")).toHaveCount(2);
   await expect(settlementEntry.locator("time")).toHaveText(today);
   await expect(settlementEntry.locator(".history-amount")).toHaveText("$2.00");
   const dinnerEntry = history
