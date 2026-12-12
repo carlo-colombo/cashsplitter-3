@@ -461,14 +461,38 @@ h1 {
 
 .expense-history li {
   display: grid;
-  gap: 0.2rem;
+  grid-template-columns: 4.75rem minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  align-items: start;
   padding: 0.5rem 0;
   border-bottom: 1px solid rgb(73 64 120 / 15%);
+}
+
+.expense-history .history-date {
+  padding-top: 0.15rem;
+  color: var(--muted-ink);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.expense-history .history-main {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
 }
 
 .expense-history span {
   color: var(--muted-ink);
   font-size: 0.9rem;
+}
+
+.expense-history .history-amount {
+  color: inherit;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
 }
 
 .expense-history .avatar {
