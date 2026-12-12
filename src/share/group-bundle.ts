@@ -6,6 +6,8 @@ import {
   isLedgerRecord,
   type LedgerRecord,
   type SettlementPostedRecord,
+  type SettlementReversedRecord,
+  settlementReversalErrors,
   splitByRatio,
   splitEqual,
 } from "../domain/expenses";
@@ -165,10 +167,16 @@ export function validateGroupBundle(value: unknown): Validation<GroupBundle> {
       );
     }
   }
-  const correctionErrors = expenseCorrectionErrors(
-    validRecords.filter(isLedgerRecord),
-    value.groupId,
-  );
+  const correctionErrors = [
+    ...expenseCorrectionErrors(
+      validRecords.filter(isLedgerRecord),
+      value.groupId,
+    ),
+    ...settlementReversalErrors(
+      validRecords.filter(isLedgerRecord),
+      value.groupId,
+    ),
+  ];
   if (correctionErrors.length > 0) {
     return invalid(correctionErrors.join(" "));
   }
@@ -183,7 +191,8 @@ function isGroupBundleRecord(value: unknown): value is GroupBundleRecord {
     isMemberStatusChangedRecord(value) ||
     isExpensePostedRecord(value) ||
     isSettlementPostedRecord(value) ||
-    isExpenseCorrectionRecord(value)
+    isExpenseCorrectionRecord(value) ||
+    isSettlementReversedRecord(value)
   );
 }
 
@@ -301,6 +310,24 @@ function isExpenseCorrectionRecord(
     isNonEmptyString(value.reversesExpenseId) &&
     (value.replacementExpenseId === undefined ||
       isNonEmptyString(value.replacementExpenseId)) &&
+    Array.isArray(value.postings) &&
+    value.postings.every(
+      (posting) =>
+        isObject(posting) &&
+        isNonEmptyString(posting.memberId) &&
+        (posting.side === "debit" || posting.side === "credit") &&
+        Number.isSafeInteger(posting.amount) &&
+        (posting.amount as number) > 0,
+    )
+  );
+}
+
+function isSettlementReversedRecord(
+  value: unknown,
+): value is SettlementReversedRecord {
+  return (
+    hasRecordMetadata(value, "settlement-reversed") &&
+    isNonEmptyString(value.reversesSettlementId) &&
     Array.isArray(value.postings) &&
     value.postings.every(
       (posting) =>

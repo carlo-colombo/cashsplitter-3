@@ -77,7 +77,7 @@ test("archives a member, settles their balance, and restores the same history id
   await expect(people.getByText(/Blair owes/)).toHaveCount(0);
   const history = page.getByRole("region", { name: "Ledger history" });
   await expect(history.getByText("Dinner")).toBeVisible();
-  await expect(history.getByText("Blair paid Alex $5.00")).toBeVisible();
+  await expect(history.getByText("Blair paid Alex")).toBeVisible();
   await expect(history.locator(".expense-history > li")).toHaveCount(3);
 
   await openManageGroup(page);

@@ -47,7 +47,10 @@ import {
   deleteGroupCommand,
 } from "./groups";
 import { previewPendingImportCommand } from "./pending-import";
-import { postSettlementCommand } from "./settlements";
+import {
+  postSettlementCommand,
+  postSettlementReversalCommand,
+} from "./settlements";
 import {
   confirmSplitwiseImportCommand,
   previewSplitwiseImportCommand,
@@ -886,6 +889,46 @@ function createWebMcpTools(dependencies: WebMcpDependencies): Tool[] {
   });
 
   register({
+    name: "reverse_settlement",
+    title: "Reverse a settlement",
+    description:
+      "Append an exact reversal of a posted settlement after showing the effect for confirmation; the original stays in history.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        groupId: { type: "string", minLength: 1 },
+        settlementId: { type: "string", minLength: 1 },
+      },
+      required: ["groupId", "settlementId"],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["reversed", "cancelled"] },
+        reversalId: { type: "string" },
+      },
+      required: ["status"],
+      additionalProperties: false,
+    },
+    annotations: { consequentialHint: true },
+    execute: async (input) => {
+      const { groupId, settlementId } = parseSettlementReversalInput(input);
+      const result = await postSettlementReversalCommand(
+        dependencies.repository,
+        groupId,
+        { settlementId },
+        dependencies.factories(),
+        (original, group) =>
+          dependencies.confirm(settlementReversalConfirmation(original, group)),
+      );
+      if (!result.success) throw new Error(result.errors.join(" "));
+      if ("cancelled" in result) return { status: "cancelled" };
+      return { status: "reversed", reversalId: result.value.reversalId };
+    },
+  });
+
+  register({
     name: "preview_group_import",
     title: "Preview a group import",
     description:
@@ -1527,6 +1570,23 @@ function parseSettlementInput(
   };
 }
 
+function parseSettlementReversalInput(input: Record<string, unknown>): {
+  groupId: string;
+  settlementId: string;
+} {
+  if (
+    typeof input.groupId !== "string" ||
+    !input.groupId.trim() ||
+    typeof input.settlementId !== "string" ||
+    !input.settlementId.trim()
+  ) {
+    throw new Error(
+      "Provide a saved group and a posted settlement to reverse.",
+    );
+  }
+  return { groupId: input.groupId, settlementId: input.settlementId };
+}
+
 function parseRatioExpenseInput(
   input: Record<string, unknown>,
 ): RatioExpenseInput & { groupId: string } {
@@ -1555,6 +1615,19 @@ function settlementConfirmation(
 ): string {
   const names = new Map(group.members.map(({ id, name }) => [id, name]));
   return `Record ${names.get(record.debtorId)} paying ${names.get(record.creditorId)} ${formatMinorUnits(record.amount, record.minorUnitDigits, record.currency)} from the outstanding group balance?`;
+}
+
+function settlementReversalConfirmation(
+  record: SettlementPostedRecord,
+  group: GroupSummary,
+): string {
+  const names = new Map(group.members.map(({ id, name }) => [id, name]));
+  const amount = formatMinorUnits(
+    record.amount,
+    record.minorUnitDigits,
+    record.currency,
+  );
+  return `Reverse ${names.get(record.debtorId)} paying ${names.get(record.creditorId)} ${amount} in “${group.name}”? The original settlement stays in history.`;
 }
 
 function expenseConfirmation(

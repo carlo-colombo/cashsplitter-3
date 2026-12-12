@@ -7,6 +7,8 @@ import {
   type LedgerRecord,
   projectExpenseBalances,
   type SettlementPostedRecord,
+  type SettlementReversedRecord,
+  settlementReversalErrors,
   splitByRatio,
 } from "../domain/expenses";
 import { planGroupMerge } from "../domain/group-merge";
@@ -53,6 +55,7 @@ export type GroupRepository = {
     replacement?: ExpensePostedRecord,
   ) => Promise<void>;
   postSettlement: (record: SettlementPostedRecord) => Promise<void>;
+  postSettlementReversal: (record: SettlementReversedRecord) => Promise<void>;
   createGroup: (
     details: GroupDetails,
     factories: RecordFactories,
@@ -407,7 +410,10 @@ export function createGroupRepository(
             (record): record is LedgerRecord =>
               isLedgerRecord(record) && record.groupId === groupId,
           );
-          const ledgerErrors = expenseCorrectionErrors(ledgerHistory, groupId);
+          const ledgerErrors = [
+            ...expenseCorrectionErrors(ledgerHistory, groupId),
+            ...settlementReversalErrors(ledgerHistory, groupId),
+          ];
           if (ledgerErrors.length > 0) {
             throw new Error(ledgerErrors.join(" "));
           }
@@ -777,6 +783,115 @@ export function createGroupRepository(
     });
   }
 
+  async function postSettlementReversal(
+    record: SettlementReversedRecord,
+  ): Promise<void> {
+    const database = await openDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(recordStoreName, "readwrite");
+      const store = transaction.objectStore(recordStoreName);
+      const existingRecords = store.getAll();
+      let abortReason: Error | undefined;
+
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () =>
+        reject(
+          abortReason ??
+            transaction.error ??
+            new Error("Could not save this settlement reversal."),
+        );
+      transaction.onerror = () =>
+        reject(
+          abortReason ??
+            transaction.error ??
+            new Error("Could not save this settlement reversal."),
+        );
+
+      existingRecords.onsuccess = () => {
+        const records = existingRecords.result as StoredRecord[];
+        const abort = (message: string) => {
+          abortReason = new Error(message);
+          transaction.abort();
+        };
+
+        if (
+          !records.some(
+            (candidate) =>
+              candidate.type === "group-created" &&
+              candidate.groupId === record.groupId,
+          )
+        ) {
+          abort("Choose a saved group.");
+          return;
+        }
+        if (records.some((candidate) => candidate.id === record.id)) {
+          abort("This settlement reversal is already saved.");
+          return;
+        }
+        const original = records.find(
+          (candidate) => candidate.id === record.reversesSettlementId,
+        );
+        if (
+          original?.type !== "settlement-posted" ||
+          original.groupId !== record.groupId
+        ) {
+          abort("Choose a posted settlement from this group.");
+          return;
+        }
+        if (
+          records.some(
+            (candidate) =>
+              candidate.type === "settlement-reversed" &&
+              candidate.reversesSettlementId === record.reversesSettlementId,
+          )
+        ) {
+          abort("This settlement is already reversed.");
+          return;
+        }
+
+        const history = [...records, record].filter(
+          (candidate): candidate is LedgerRecord =>
+            isLedgerRecord(candidate) && candidate.groupId === record.groupId,
+        );
+        const errors = [
+          ...expenseCorrectionErrors(history, record.groupId),
+          ...settlementReversalErrors(history, record.groupId),
+        ];
+        if (errors.length > 0) {
+          abort(errors.join(" "));
+          return;
+        }
+        const groupHistory = records.filter(
+          (candidate): candidate is GroupRecord =>
+            candidate.groupId === record.groupId &&
+            (candidate.type === "group-created" ||
+              candidate.type === "member-added" ||
+              candidate.type === "member-status-changed"),
+        );
+        const projectedGroup = projectGroups(groupHistory).find(
+          ({ id }) => id === record.groupId,
+        );
+        const balances = projectExpenseBalances(
+          history,
+          record.groupId,
+          projectedGroup?.members ?? [],
+        );
+        if (!balances.success) {
+          abort(balances.errors.join(" "));
+          return;
+        }
+
+        store.add(record);
+      };
+      existingRecords.onerror = () => {
+        abortReason =
+          existingRecords.error ??
+          new Error("Could not validate this settlement reversal.");
+        transaction.abort();
+      };
+    });
+  }
+
   async function createGroup(
     details: GroupDetails,
     factories: RecordFactories,
@@ -985,6 +1100,7 @@ export function createGroupRepository(
     postExpense,
     postExpenseCorrection,
     postSettlement,
+    postSettlementReversal,
     createGroup,
     addMembers,
     appendMemberStatus,
