@@ -118,3 +118,14 @@ test("falls back to the groups view for an unknown group id", async ({
   ).toBeVisible();
   await expect(page).toHaveURL(/#\/$/);
 });
+
+test("keeps the menu button visible while scrolling", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 500 });
+  await page.goto("./");
+  const menuButton = page.getByRole("button", { name: "Menu" });
+  await page.evaluate(() => window.scrollTo(0, 400));
+  await expect(menuButton).toBeInViewport();
+  const box = await menuButton.boundingBox();
+  expect(box?.y ?? -1).toBeGreaterThanOrEqual(0);
+  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(500);
+});
