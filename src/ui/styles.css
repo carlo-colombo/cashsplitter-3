@@ -347,6 +347,24 @@ h1 {
   color: var(--muted-ink);
 }
 
+.group-stats {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.35rem 1rem;
+  margin: 0;
+}
+
+.group-stats dt {
+  color: var(--muted-ink);
+}
+
+.group-stats dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
 .group-form {
   display: grid;
   gap: 0.5rem;

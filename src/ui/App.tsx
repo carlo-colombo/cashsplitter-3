@@ -47,6 +47,7 @@ import { avatarDataUri } from "./avatars";
 import { ConfirmPanel } from "./ConfirmPanel";
 import { CorrectionPanel } from "./CorrectionPanel";
 import { ExpensePanel } from "./ExpensePanel";
+import { type GroupStats, groupStats, type PayerStat } from "./group-stats";
 import { balanceKind, memberBalanceLines } from "./member-balances";
 import { formatRoute, parseRoute, type Route } from "./routes";
 import { SettlementPanel } from "./SettlementPanel";
@@ -762,6 +763,11 @@ export function App({
         selectedGroup.members,
       )
     : null;
+  const statsRecords =
+    selectedGroup && ledgerGroupId === selectedGroup.id ? ledgerRecords : [];
+  const stats = selectedGroup
+    ? groupStats(statsRecords, selectedGroup.id, selectedGroup.members)
+    : null;
   const hasOutstandingBalances =
     balances?.success === true &&
     balances.value.some(({ balance }) => balance < 0);
@@ -1308,6 +1314,25 @@ export function App({
                   })
                 }
               />
+              <section aria-labelledby="group-stats-title">
+                <h3 id="group-stats-title">Stats</h3>
+                {stats?.success ? (
+                  statsRecords.length === 0 ? (
+                    <p class="empty-state">No expenses or settlements yet.</p>
+                  ) : (
+                    <GroupStatsList
+                      stats={stats.value}
+                      minorUnitDigits={selectedGroup.minorUnitDigits}
+                      currency={selectedGroup.currency}
+                    />
+                  )
+                ) : stats ? (
+                  <>
+                    <p class="empty-state">Stats unavailable.</p>
+                    <ValidationMessages messages={stats.errors} />
+                  </>
+                ) : null}
+              </section>
               {saveError && (
                 <p class="error-message" role="alert">
                   {saveError}
@@ -1702,6 +1727,43 @@ function ValidationMessages({ messages }: { messages: string[] }) {
         <li key={message}>{message}</li>
       ))}
     </ul>
+  );
+}
+
+function GroupStatsList({
+  stats,
+  minorUnitDigits,
+  currency,
+}: {
+  stats: GroupStats;
+  minorUnitDigits: number;
+  currency: string;
+}) {
+  const money = (amount: number) =>
+    formatMinorUnits(amount, minorUnitDigits, currency);
+  const payer = (entry: PayerStat | null) =>
+    entry ? `${entry.name} · ${money(entry.amount)}` : "None";
+  return (
+    <dl class="group-stats">
+      <dt>Total expenses</dt>
+      <dd>{money(stats.expenseTotal)}</dd>
+      <dt>Expense entries</dt>
+      <dd>{stats.expenseCount}</dd>
+      <dt>Total settled</dt>
+      <dd>{money(stats.settlementTotal)}</dd>
+      <dt>Settlements</dt>
+      <dd>{stats.settlementCount}</dd>
+      <dt>Biggest payer</dt>
+      <dd>{payer(stats.biggestPayer)}</dd>
+      <dt>Smallest payer</dt>
+      <dd>{payer(stats.smallestPayer)}</dd>
+      <dt>Outstanding debits</dt>
+      <dd>{money(stats.outstandingDebits)}</dd>
+      <dt>Outstanding credits</dt>
+      <dd>{money(stats.outstandingCredits)}</dd>
+      <dt>Average expense</dt>
+      <dd>{money(stats.averageExpense)}</dd>
+    </dl>
   );
 }
 
