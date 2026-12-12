@@ -481,26 +481,27 @@ export function ExpensePanel({
           <p class="empty-state">No ledger history yet.</p>
         ) : (
           <ul class="expense-history">
-            {sortedRecords.map((record) =>
-              record.type === "expense-posted" ? (
-                <li key={record.id}>
-                  <strong>
-                    {record.description}
-                    {correctionByExpenseId.has(record.id)
-                      ? " (corrected)"
-                      : replacementExpenseIds.has(record.id)
-                        ? " (replacement)"
-                        : ""}
-                  </strong>
-                  <span>
-                    {formatMinorUnits(
-                      record.total,
-                      record.minorUnitDigits,
-                      record.currency,
-                    )}{" "}
-                    · {record.date} · Paid by{" "}
-                    {expensePayerContributions(record).map(
-                      ({ memberId, amount }, index) => (
+            {sortedRecords.map((record) => {
+              if (record.type === "expense-posted") {
+                const payers = expensePayerContributions(record);
+                return (
+                  <li key={record.id}>
+                    <strong>
+                      {record.description}
+                      {correctionByExpenseId.has(record.id)
+                        ? " (corrected)"
+                        : replacementExpenseIds.has(record.id)
+                          ? " (replacement)"
+                          : ""}
+                    </strong>
+                    <span>
+                      {formatMinorUnits(
+                        record.total,
+                        record.minorUnitDigits,
+                        record.currency,
+                      )}{" "}
+                      · {record.date} · Paid by{" "}
+                      {payers.map(({ memberId, amount }, index) => (
                         <Fragment key={memberId}>
                           {index > 0 ? ", " : ""}
                           <img
@@ -510,35 +511,36 @@ export function ExpensePanel({
                             aria-hidden="true"
                           />
                           {names.get(memberId)}
-                          {expensePayerContributions(record).length === 1
+                          {payers.length === 1
                             ? ""
                             : ` ${formatMinorUnits(amount, record.minorUnitDigits, record.currency)}`}
                         </Fragment>
-                      ),
-                    )}
-                  </span>
-                  <span>
-                    Shares:{" "}
-                    {record.allocations
-                      .map(
-                        ({ memberId, amount: share }) =>
-                          `${names.get(memberId)} ${formatMinorUnits(share, record.minorUnitDigits, record.currency)}`,
-                      )
-                      .join(", ")}
-                  </span>
-                  {!correctionByExpenseId.has(record.id) &&
-                    !replacementExpenseIds.has(record.id) && (
-                      <button
-                        class="secondary-button"
-                        type="button"
-                        aria-label={`Correct ${record.description}`}
-                        onClick={() => onCorrect(record.id)}
-                      >
-                        Correct
-                      </button>
-                    )}
-                </li>
-              ) : record.type === "expense-corrected" ? (
+                      ))}
+                    </span>
+                    <span>
+                      Shares:{" "}
+                      {record.allocations
+                        .map(
+                          ({ memberId, amount: share }) =>
+                            `${names.get(memberId)} ${formatMinorUnits(share, record.minorUnitDigits, record.currency)}`,
+                        )
+                        .join(", ")}
+                    </span>
+                    {!correctionByExpenseId.has(record.id) &&
+                      !replacementExpenseIds.has(record.id) && (
+                        <button
+                          class="secondary-button"
+                          type="button"
+                          aria-label={`Correct ${record.description}`}
+                          onClick={() => onCorrect(record.id)}
+                        >
+                          Correct
+                        </button>
+                      )}
+                  </li>
+                );
+              }
+              return record.type === "expense-corrected" ? (
                 <li key={record.id}>
                   <strong>Correction · reversal</strong>
                   <span>
@@ -582,8 +584,8 @@ export function ExpensePanel({
                     · {record.recordedAt.slice(0, 10)}
                   </span>
                 </li>
-              ),
-            )}
+              );
+            })}
           </ul>
         )}
       </section>

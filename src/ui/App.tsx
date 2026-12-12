@@ -264,11 +264,16 @@ export function App({
       .listAllRecords()
       .then((records) => {
         if (cancelled) return;
-        const ledger = records.filter(isLedgerRecord);
+        const byGroup = new Map<string, LedgerRecord[]>();
+        for (const record of records.filter(isLedgerRecord)) {
+          const bucket = byGroup.get(record.groupId);
+          if (bucket) bucket.push(record);
+          else byGroup.set(record.groupId, [record]);
+        }
         const totals: Record<string, number | null> = {};
         for (const group of groups) {
           const result = projectExpenseTotal(
-            ledger.filter((record) => record.groupId === group.id),
+            byGroup.get(group.id) ?? [],
             group.id,
           );
           totals[group.id] = result.success ? result.value : null;
