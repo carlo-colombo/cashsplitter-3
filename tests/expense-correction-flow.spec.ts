@@ -18,7 +18,7 @@ test("corrects an expense from its ledger entry while keeping the original in hi
 
   const history = page.getByRole("region", { name: "Ledger history" });
   const balances = page.getByRole("region", { name: "People" });
-  await expect(history.getByRole("listitem")).toHaveCount(1);
+  await expect(history.locator(".expense-history > li")).toHaveCount(1);
   await expect(balances.getByText("Alex is owed")).toBeVisible();
   await expect(
     page.getByRole("region", { name: "Correct an expense" }),
@@ -51,7 +51,7 @@ test("corrects an expense from its ledger entry while keeping the original in hi
   await expect(
     page.getByRole("heading", { name: "Correction weekend" }),
   ).toBeFocused();
-  await expect(history.getByRole("listitem")).toHaveCount(1);
+  await expect(history.locator(".expense-history > li")).toHaveCount(1);
 
   await history.getByRole("button", { name: "Correct Dinner" }).click();
   await page
@@ -59,7 +59,7 @@ test("corrects an expense from its ledger entry while keeping the original in hi
     .getByRole("button", { name: "Confirm correction" })
     .click();
 
-  await expect(history.getByRole("listitem")).toHaveCount(2);
+  await expect(history.locator(".expense-history > li")).toHaveCount(2);
   await expect(history.getByText("Dinner (corrected)")).toBeVisible();
   const correctionEntry = history
     .getByRole("listitem")
@@ -90,7 +90,7 @@ test("corrects an expense from its ledger entry while keeping the original in hi
     page.getByRole("region", { name: "Confirm correction" }),
   ).toHaveCount(0);
   await page.getByRole("button", { name: "Back to group" }).click();
-  await expect(history.getByRole("listitem")).toHaveCount(2);
+  await expect(history.locator(".expense-history > li")).toHaveCount(2);
 });
 
 test("hides Correct for corrected and replacement entries and rejects direct correction visits", async ({
@@ -115,7 +115,7 @@ test("hides Correct for corrected and replacement entries and rejects direct cor
 
   const importedGroupId = groupIdFromUrl(page.url());
   const history = page.getByRole("region", { name: "Ledger history" });
-  await expect(history.getByRole("listitem")).toHaveCount(3);
+  await expect(history.locator(".expense-history > li")).toHaveCount(3);
   await expect(history.getByText("Dinner (corrected)")).toBeVisible();
   await expect(history.getByText("Dinner fixed (replacement)")).toBeVisible();
   const correctionEntry = history
@@ -162,7 +162,7 @@ test("hides Correct for corrected and replacement entries and rejects direct cor
   ).toHaveCount(0);
 
   await page.goto(`./#/group/${importedGroupId}`);
-  await expect(history.getByRole("listitem")).toHaveCount(3);
+  await expect(history.locator(".expense-history > li")).toHaveCount(3);
 });
 
 async function createGroup(

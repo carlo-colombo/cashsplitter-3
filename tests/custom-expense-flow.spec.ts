@@ -28,9 +28,13 @@ test("posts exact custom shares and rejects a one-cent mismatch without changing
   await page.getByRole("button", { name: "Post expense" }).click();
 
   const history = page.getByRole("region", { name: "Ledger history" });
-  await expect(history.getByRole("listitem")).toHaveCount(1);
-  await expect(history.getByRole("listitem")).toContainText("Custom dinner");
-  await expect(history.getByRole("listitem")).toContainText("Alex $5.00");
+  await expect(history.locator(".expense-history > li")).toHaveCount(1);
+  await expect(history.locator(".expense-history > li")).toContainText(
+    "Custom dinner",
+  );
+  await expect(history.locator(".expense-history > li")).toContainText(
+    "Alex $5.00",
+  );
   const balances = page.getByRole("region", { name: "People" });
   await expect(balances.getByText("Alex is owed $5.00")).toBeVisible();
   await expect(balances.getByText("Blair owes $3.00")).toBeVisible();
@@ -49,7 +53,7 @@ test("posts exact custom shares and rejects a one-cent mismatch without changing
   await expect(page.getByRole("alert")).toContainText(
     "Custom shares must total exactly the expense amount.",
   );
-  await expect(history.getByRole("listitem")).toHaveCount(1);
+  await expect(history.locator(".expense-history > li")).toHaveCount(1);
   await expect(balances.getByText("Alex is owed $5.00")).toBeVisible();
   await expect(balances.getByText("Blair owes $3.00")).toBeVisible();
   await expect(balances.getByText("Casey owes $2.00")).toBeVisible();

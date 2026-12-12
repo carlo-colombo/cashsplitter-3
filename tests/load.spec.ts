@@ -56,7 +56,9 @@ test("stays responsive with 20 groups of 110 ledger records on a phone", async (
     page.getByRole("region", { name: "People" }).getByRole("listitem"),
   ).toHaveCount(6);
   await expect(
-    page.getByRole("region", { name: "Ledger history" }).getByRole("listitem"),
+    page
+      .getByRole("region", { name: "Ledger history" })
+      .locator(".expense-history > li"),
   ).toHaveCount(110);
   const openMs = Date.now() - openStart;
   logTime("open group with 110 records", openMs);
@@ -69,7 +71,9 @@ test("stays responsive with 20 groups of 110 ledger records on a phone", async (
   const switchStart = Date.now();
   await page.getByRole("button", { name: /^Load group 2 / }).click();
   await expect(
-    page.getByRole("region", { name: "Ledger history" }).getByRole("listitem"),
+    page
+      .getByRole("region", { name: "Ledger history" })
+      .locator(".expense-history > li"),
   ).toHaveCount(110);
   const switchMs = Date.now() - switchStart;
   logTime("switch to another group", switchMs);
@@ -84,7 +88,9 @@ test("stays responsive with 20 groups of 110 ledger records on a phone", async (
   const postStart = Date.now();
   await page.getByRole("button", { name: "Post expense" }).click();
   await expect(
-    page.getByRole("region", { name: "Ledger history" }).getByRole("listitem"),
+    page
+      .getByRole("region", { name: "Ledger history" })
+      .locator(".expense-history > li"),
   ).toHaveCount(111);
   const postMs = Date.now() - postStart;
   logTime("post one more expense", postMs);

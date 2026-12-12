@@ -24,10 +24,16 @@ test("previews an equal split, posts an expense, and reloads balances offline", 
 
   await page.getByRole("button", { name: "Post expense" }).click();
   const history = page.getByRole("region", { name: "Ledger history" });
-  await expect(history.getByRole("listitem")).toContainText("Dinner");
-  await expect(history.getByRole("listitem")).toContainText("$10.00");
-  await expect(history.getByRole("listitem")).toContainText("Paid by Alex");
-  await expect(history.getByRole("listitem")).toContainText("$3.34");
+  await expect(history.locator(".expense-history > li")).toContainText(
+    "Dinner",
+  );
+  await expect(history.locator(".expense-history > li")).toContainText(
+    "$10.00",
+  );
+  await expect(history.locator(".expense-history > li")).toContainText(
+    "Paid by Alex",
+  );
+  await expect(history.locator(".expense-history > li")).toContainText("$3.34");
 
   const balanceItems = page
     .getByRole("region", { name: "People" })
@@ -62,7 +68,7 @@ test("previews an equal split, posts an expense, and reloads balances offline", 
   await page.getByLabel("Paid by").selectOption({ label: "Blair" });
   await page.getByRole("button", { name: "Post expense" }).click();
   const offlineHistory = page.getByRole("region", { name: "Ledger history" });
-  await expect(offlineHistory.getByRole("listitem")).toHaveCount(2);
+  await expect(offlineHistory.locator(".expense-history > li")).toHaveCount(2);
   await expect(offlineHistory.getByText("Taxi")).toBeVisible();
   const offlineBalances = page
     .getByRole("region", { name: "People" })

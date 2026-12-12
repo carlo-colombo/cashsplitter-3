@@ -38,7 +38,7 @@ test("posts partial and full repayments without changing expense history", async
   await expect(balances.getByText("Blair owes $3.00")).toBeVisible();
 
   const history = page.getByRole("region", { name: "Ledger history" });
-  await expect(history.getByRole("listitem")).toHaveCount(2);
+  await expect(history.locator(".expense-history > li")).toHaveCount(2);
   await expect(history.getByText("Blair paid Alex $2.00")).toBeVisible();
 
   const today = todayIso();
@@ -67,7 +67,7 @@ test("posts partial and full repayments without changing expense history", async
   await expect(page.getByLabel("Settlement amount (USD)")).toHaveValue("3.01");
 
   await page.getByRole("button", { name: "Back to group" }).click();
-  await expect(history.getByRole("listitem")).toHaveCount(2);
+  await expect(history.locator(".expense-history > li")).toHaveCount(2);
   await expect(balances.getByText("Blair owes $3.00")).toBeVisible();
 
   await page.getByRole("button", { name: "Settle up" }).click();
@@ -75,7 +75,7 @@ test("posts partial and full repayments without changing expense history", async
   await page.getByRole("button", { name: "Post settlement" }).click();
   await expect(balances.getByText("Alex settled")).toBeVisible();
   await expect(balances.getByText("Blair settled")).toBeVisible();
-  await expect(history.getByRole("listitem")).toHaveCount(3);
+  await expect(history.locator(".expense-history > li")).toHaveCount(3);
   await expect(history.getByText("Dinner")).toBeVisible();
   await expect(history.getByText("Blair paid Alex $3.00")).toBeVisible();
   await expect(
@@ -96,14 +96,16 @@ test("does not allow paying a creditor more than their positive balance", async 
   await page.getByLabel("Paid by").selectOption({ label: "Casey" });
   await page.getByRole("button", { name: "Post expense" }).click();
   await expect(
-    page.getByRole("region", { name: "Ledger history" }).getByRole("listitem"),
+    page
+      .getByRole("region", { name: "Ledger history" })
+      .locator(".expense-history > li"),
   ).toHaveCount(1);
   await page.getByLabel("Description").fill("Snacks");
   await page.getByLabel("Amount (EUR)", { exact: true }).fill("10.00");
   await page.getByLabel("Paid by").selectOption({ label: "Alex" });
   await page.getByRole("button", { name: "Post expense" }).click();
   const ledger = page.getByRole("region", { name: "Ledger history" });
-  await expect(ledger.getByRole("listitem")).toHaveCount(2);
+  await expect(ledger.locator(".expense-history > li")).toHaveCount(2);
 
   await page.getByRole("button", { name: "Settle up" }).click();
   const debtor = page.getByLabel("Debtor", { exact: true });
@@ -124,7 +126,9 @@ test("does not allow paying a creditor more than their positive balance", async 
 
   await page.getByRole("button", { name: "Back to group" }).click();
   await expect(
-    page.getByRole("region", { name: "Ledger history" }).getByRole("listitem"),
+    page
+      .getByRole("region", { name: "Ledger history" })
+      .locator(".expense-history > li"),
   ).toHaveCount(2);
 });
 
