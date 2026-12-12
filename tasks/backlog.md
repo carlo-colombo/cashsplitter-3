@@ -1,6 +1,6 @@
 # CashSplitter 3 — Implementation backlog
 
-**Status:** 52 tasks total: 51 `DONE` (CS3-00–CS3-17, CS3-19–CS3-51), 0 `IN_PROGRESS`, 0 `READY`, and 1 `BLOCKED` (CS3-18). CS3-18 is blocked pending a compatible upstream deploy-pages release. CS3-20 and CS3-21 ran sequentially because they shared the shell UI and styles. Task status and detailed scope live in each linked task file.
+**Status:** 54 tasks total: 51 `DONE` (CS3-00–CS3-17, CS3-19–CS3-51), 0 `IN_PROGRESS`, 2 `READY` (CS3-52, CS3-53), and 1 `BLOCKED` (CS3-18). CS3-18 is blocked pending a compatible upstream deploy-pages release. CS3-20 and CS3-21 ran sequentially because they shared the shell UI and styles. Task status and detailed scope live in each linked task file.
 
 ## Workflow
 
@@ -90,3 +90,5 @@
 - [CS3-49 — Align the shares inside a ledger entry](CS3-49.md)
 - [CS3-50 — Keep the header and menu button visible while scrolling](CS3-50.md)
 - [CS3-51 — One button style, 20% smaller than Create group](CS3-51.md)
+- [CS3-52 — Reverse a settlement](CS3-52.md)
+- [CS3-53 — Group statistics block](CS3-53.md)
