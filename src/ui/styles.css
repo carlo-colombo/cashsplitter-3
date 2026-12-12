@@ -504,22 +504,20 @@ h1 {
 
 .group-form button,
 .share-preview button,
-.secondary-button {
+.secondary-button,
+.back-button,
+.update-panel button {
   width: fit-content;
-  min-height: 2.75rem;
-  padding: 0.55rem 1rem;
+  min-height: 2.2rem;
+  padding: 0.44rem 0.8rem;
   border: 1px solid var(--accent);
-  border-radius: 0.375rem;
+  border-radius: 0.3rem;
   background: var(--accent);
   color: #fff;
   cursor: pointer;
   font: inherit;
+  font-size: 0.8rem;
   font-weight: 650;
-}
-
-.secondary-button {
-  background: transparent;
-  color: var(--accent);
 }
 
 .back-button {
@@ -592,19 +590,6 @@ h1 {
 .update-panel p {
   margin: 0;
   color: var(--muted-ink);
-}
-
-.update-panel button {
-  width: fit-content;
-  min-height: 2.75rem;
-  padding: 0.55rem 1rem;
-  border: 1px solid var(--accent);
-  border-radius: 0.375rem;
-  background: var(--accent);
-  color: #fff;
-  cursor: pointer;
-  font: inherit;
-  font-weight: 650;
 }
 
 .update-panel button:disabled {
