@@ -20,11 +20,19 @@ test("records one expense paid by two people and rejects a mismatched payer tota
   await page.getByRole("button", { name: "Post expense" }).click();
 
   const history = page.getByRole("region", { name: "Ledger history" });
-  await expect(history.getByRole("listitem")).toHaveCount(1);
-  await expect(history.getByRole("listitem")).toContainText("Group dinner");
-  await expect(history.getByRole("listitem")).toContainText("Paid by");
-  await expect(history.getByRole("listitem")).toContainText("$60.00");
-  await expect(history.getByRole("listitem")).toContainText("$40.00");
+  await expect(history.locator(".expense-history > li")).toHaveCount(1);
+  await expect(history.locator(".expense-history > li")).toContainText(
+    "Group dinner",
+  );
+  await expect(history.locator(".expense-history > li")).toContainText(
+    "Paid by",
+  );
+  await expect(history.locator(".expense-history > li")).toContainText(
+    "$60.00",
+  );
+  await expect(history.locator(".expense-history > li")).toContainText(
+    "$40.00",
+  );
   const balances = page.getByRole("region", { name: "People" });
   const balanceItems = balances.getByRole("listitem");
   await expect(balanceItems).toHaveCount(3);
@@ -41,7 +49,7 @@ test("records one expense paid by two people and rejects a mismatched payer tota
   await expect(page.getByRole("alert")).toContainText(
     "Payer contributions must total exactly the expense amount.",
   );
-  await expect(history.getByRole("listitem")).toHaveCount(1);
+  await expect(history.locator(".expense-history > li")).toHaveCount(1);
 });
 
 function zeroSumBalanceCents(lines: string[]): number {

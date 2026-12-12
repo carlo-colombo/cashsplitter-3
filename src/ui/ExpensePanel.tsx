@@ -516,15 +516,22 @@ export function ExpensePanel({
                           </Fragment>
                         ))}
                       </span>
-                      <span>
-                        Shares:{" "}
-                        {record.allocations
-                          .map(
-                            ({ memberId, amount: share }) =>
-                              `${names.get(memberId)} ${formatMinorUnits(share, record.minorUnitDigits, record.currency)}`,
-                          )
-                          .join(", ")}
-                      </span>
+                      <ul class="history-shares" aria-label="Shares">
+                        {record.allocations.map(
+                          ({ memberId, amount: share }) => (
+                            <li key={memberId}>
+                              <span>{names.get(memberId)} </span>
+                              <span class="share-amount">
+                                {formatMinorUnits(
+                                  share,
+                                  record.minorUnitDigits,
+                                  record.currency,
+                                )}
+                              </span>
+                            </li>
+                          ),
+                        )}
+                      </ul>
                       {!correctionByExpenseId.has(record.id) &&
                         !replacementExpenseIds.has(record.id) && (
                           <button
