@@ -1,6 +1,6 @@
 # CashSplitter 3 — Implementation backlog
 
-**Status:** 47 tasks total: 46 `DONE` (CS3-00–CS3-17, CS3-19–CS3-46), 0 `IN_PROGRESS`, 0 `READY`, and 1 `BLOCKED` (CS3-18). CS3-18 is blocked pending a compatible upstream deploy-pages release. CS3-20 and CS3-21 ran sequentially because they shared the shell UI and styles. Task status and detailed scope live in each linked task file.
+**Status:** 49 tasks total: 46 `DONE` (CS3-00–CS3-17, CS3-19–CS3-46), 0 `IN_PROGRESS`, 2 `READY` (CS3-47, CS3-48), and 1 `BLOCKED` (CS3-18). CS3-18 is blocked pending a compatible upstream deploy-pages release. CS3-20 and CS3-21 ran sequentially because they shared the shell UI and styles. Task status and detailed scope live in each linked task file.
 
 ## Workflow
 
@@ -85,3 +85,5 @@
 - [CS3-44 — Cache generated avatars](CS3-44.md)
 - [CS3-45 — Guard the license list against drift](CS3-45.md)
 - [CS3-46 — Remove repeated work from the group list and ledger rows](CS3-46.md)
+- [CS3-47 — Ledger history as an aligned table view](CS3-47.md)
+- [CS3-48 — Normalize settlement and correction entries with expenses](CS3-48.md)
