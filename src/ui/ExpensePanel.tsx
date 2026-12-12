@@ -486,102 +486,139 @@ export function ExpensePanel({
                 const payers = expensePayerContributions(record);
                 return (
                   <li key={record.id}>
-                    <strong>
-                      {record.description}
-                      {correctionByExpenseId.has(record.id)
-                        ? " (corrected)"
-                        : replacementExpenseIds.has(record.id)
-                          ? " (replacement)"
-                          : ""}
-                    </strong>
-                    <span>
+                    <time class="history-date" datetime={record.date}>
+                      {record.date}
+                    </time>
+                    <div class="history-main">
+                      <strong>
+                        {record.description}
+                        {correctionByExpenseId.has(record.id)
+                          ? " (corrected)"
+                          : replacementExpenseIds.has(record.id)
+                            ? " (replacement)"
+                            : ""}
+                      </strong>
+                      <span>
+                        Paid by{" "}
+                        {payers.map(({ memberId, amount }, index) => (
+                          <Fragment key={memberId}>
+                            {index > 0 ? ", " : ""}
+                            <img
+                              class="avatar"
+                              src={avatarDataUri("person", memberId)}
+                              alt=""
+                              aria-hidden="true"
+                            />
+                            {names.get(memberId)}
+                            {payers.length === 1
+                              ? ""
+                              : ` ${formatMinorUnits(amount, record.minorUnitDigits, record.currency)}`}
+                          </Fragment>
+                        ))}
+                      </span>
+                      <span>
+                        Shares:{" "}
+                        {record.allocations
+                          .map(
+                            ({ memberId, amount: share }) =>
+                              `${names.get(memberId)} ${formatMinorUnits(share, record.minorUnitDigits, record.currency)}`,
+                          )
+                          .join(", ")}
+                      </span>
+                      {!correctionByExpenseId.has(record.id) &&
+                        !replacementExpenseIds.has(record.id) && (
+                          <button
+                            class="secondary-button"
+                            type="button"
+                            aria-label={`Correct ${record.description}`}
+                            onClick={() => onCorrect(record.id)}
+                          >
+                            Correct
+                          </button>
+                        )}
+                    </div>
+                    <span class="history-amount">
                       {formatMinorUnits(
                         record.total,
                         record.minorUnitDigits,
                         record.currency,
-                      )}{" "}
-                      · {record.date} · Paid by{" "}
-                      {payers.map(({ memberId, amount }, index) => (
-                        <Fragment key={memberId}>
-                          {index > 0 ? ", " : ""}
-                          <img
-                            class="avatar"
-                            src={avatarDataUri("person", memberId)}
-                            alt=""
-                            aria-hidden="true"
-                          />
-                          {names.get(memberId)}
-                          {payers.length === 1
-                            ? ""
-                            : ` ${formatMinorUnits(amount, record.minorUnitDigits, record.currency)}`}
-                        </Fragment>
-                      ))}
-                    </span>
-                    <span>
-                      Shares:{" "}
-                      {record.allocations
-                        .map(
-                          ({ memberId, amount: share }) =>
-                            `${names.get(memberId)} ${formatMinorUnits(share, record.minorUnitDigits, record.currency)}`,
-                        )
-                        .join(", ")}
-                    </span>
-                    {!correctionByExpenseId.has(record.id) &&
-                      !replacementExpenseIds.has(record.id) && (
-                        <button
-                          class="secondary-button"
-                          type="button"
-                          aria-label={`Correct ${record.description}`}
-                          onClick={() => onCorrect(record.id)}
-                        >
-                          Correct
-                        </button>
                       )}
+                    </span>
                   </li>
                 );
               }
               return record.type === "expense-corrected" ? (
                 <li key={record.id}>
-                  <strong>Correction · reversal</strong>
-                  <span>
-                    Reversed{" "}
+                  <time
+                    class="history-date"
+                    datetime={record.recordedAt.slice(0, 10)}
+                  >
+                    {record.recordedAt.slice(0, 10)}
+                  </time>
+                  <div class="history-main">
+                    <strong>Correction · reversal</strong>
+                    <span>
+                      Reversed{" "}
+                      {expenseById.get(record.reversesExpenseId)
+                        ? `“${expenseById.get(record.reversesExpenseId)?.description}” for ${formatMinorUnits(
+                            expenseById.get(record.reversesExpenseId)?.total ??
+                              0,
+                            expenseById.get(record.reversesExpenseId)
+                              ?.minorUnitDigits ?? group.minorUnitDigits,
+                            expenseById.get(record.reversesExpenseId)
+                              ?.currency ?? group.currency,
+                          )}`
+                        : "a posted expense"}
+                      {record.replacementExpenseId
+                        ? " · replacement posted"
+                        : ""}
+                    </span>
+                  </div>
+                  <span class="history-amount">
                     {expenseById.get(record.reversesExpenseId)
-                      ? `“${expenseById.get(record.reversesExpenseId)?.description}” for ${formatMinorUnits(
+                      ? formatMinorUnits(
                           expenseById.get(record.reversesExpenseId)?.total ?? 0,
                           expenseById.get(record.reversesExpenseId)
                             ?.minorUnitDigits ?? group.minorUnitDigits,
                           expenseById.get(record.reversesExpenseId)?.currency ??
                             group.currency,
-                        )}`
-                      : "a posted expense"}
-                    {record.replacementExpenseId ? " · replacement posted" : ""}{" "}
-                    · {record.recordedAt.slice(0, 10)}
+                        )
+                      : ""}
                   </span>
                 </li>
               ) : (
                 <li key={record.id}>
-                  <strong>Settlement</strong>
-                  <span>
-                    <img
-                      class="avatar"
-                      src={avatarDataUri("person", record.debtorId)}
-                      alt=""
-                      aria-hidden="true"
-                    />
-                    {names.get(record.debtorId)} paid{" "}
-                    <img
-                      class="avatar"
-                      src={avatarDataUri("person", record.creditorId)}
-                      alt=""
-                      aria-hidden="true"
-                    />
-                    {names.get(record.creditorId)}{" "}
+                  <time
+                    class="history-date"
+                    datetime={record.recordedAt.slice(0, 10)}
+                  >
+                    {record.recordedAt.slice(0, 10)}
+                  </time>
+                  <div class="history-main">
+                    <strong>Settlement</strong>
+                    <span>
+                      <img
+                        class="avatar"
+                        src={avatarDataUri("person", record.debtorId)}
+                        alt=""
+                        aria-hidden="true"
+                      />
+                      {names.get(record.debtorId)} paid{" "}
+                      <img
+                        class="avatar"
+                        src={avatarDataUri("person", record.creditorId)}
+                        alt=""
+                        aria-hidden="true"
+                      />
+                      {names.get(record.creditorId)}{" "}
+                    </span>
+                  </div>
+                  <span class="history-amount">
                     {formatMinorUnits(
                       record.amount,
                       record.minorUnitDigits,
                       record.currency,
-                    )}{" "}
-                    · {record.recordedAt.slice(0, 10)}
+                    )}
                   </span>
                 </li>
               );

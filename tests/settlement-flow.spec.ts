@@ -40,9 +40,18 @@ test("posts partial and full repayments without changing expense history", async
   const history = page.getByRole("region", { name: "Ledger history" });
   await expect(history.getByRole("listitem")).toHaveCount(2);
   await expect(history.getByText("Blair paid Alex $2.00")).toBeVisible();
+
+  const today = todayIso();
+  const settlementEntry = history
+    .getByRole("listitem")
+    .filter({ hasText: "Settlement" });
+  await expect(settlementEntry.locator("time")).toHaveText(today);
+  await expect(settlementEntry.locator(".history-amount")).toHaveText("$2.00");
   const dinnerEntry = history
     .getByRole("listitem")
     .filter({ hasText: "Dinner" });
+  await expect(dinnerEntry.locator("time")).toHaveText(today);
+  await expect(dinnerEntry.locator(".history-amount")).toHaveText("$10.00");
   await expect(dinnerEntry).toContainText("Alex $5.00");
   await expect(dinnerEntry).toContainText("Blair $5.00");
 
@@ -115,3 +124,8 @@ test("does not allow paying a creditor more than their positive balance", async 
     page.getByRole("region", { name: "Ledger history" }).getByRole("listitem"),
   ).toHaveCount(2);
 });
+
+function todayIso(): string {
+  const date = new Date();
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
